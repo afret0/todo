@@ -352,6 +352,11 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       return;
     }
     for (final f in picked) {
+      final current = _row;
+      if (!mounted || current == null || current.id != row.id) {
+        logInfo('skip, 选文件期间任务已删除或页面关闭, 放弃添加附件, task: ${row.id}');
+        return;
+      }
       try {
         await service.addAttachment(
             taskId: row.id, name: f.name, bytes: f.bytes);
