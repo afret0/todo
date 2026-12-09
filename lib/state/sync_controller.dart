@@ -1,0 +1,140 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
+
+import '../core/app_log.dart';
+import '../sync/backend.dart';
+import '../sync/engine.dart';
+import '../sync/s3_backend.dart';
+import '../sync/store.dart';
+import '../sync/webdav_backend.dart';
+import 'sync_config.dart';
+
+const Duration syncPollInterval = Duration(minutes: 5);
+const Duration syncDebounce = Duration(seconds: 2);
+
+class SyncController extends ChangeNotifier {
+  SyncController({required this.store, SyncBackend Function(SyncConfig)? backendFactory})
+      : _backendFactory = backendFactory ?? _defaultBackend;
+
+  final SyncStore store;
+  final SyncBackend Function(SyncConfig) _backendFactory;
+
+  SyncConfig? config;
+  String? deviceId;
+  bool syncing = false;
+  String? lastError;
+  SyncReport? lastReport;
+  int? lastSyncAt;
+
+  SyncEngine? _engine;
+  Timer? _poll;
+  Timer? _debounce;
+
+  bool get configured => _engine != null;
+
+  static SyncBackend _defaultBackend(SyncConfig c) {
+    if (c.backend == 'webdav') {
+      return WebDavBackend(
+          baseUrl: c.webdavUrl, username: c.webdavUser, password: c.webdavPass);
+    }
+    return S3Backend(
+      endpoint: Uri.parse(c.s3Endpoint),
+      bucket: c.s3Bucket,
+      region: c.s3Region,
+      accessKey: c.s3AccessKey,
+      secretKey: c.s3SecretKey,
+      prefix: c.s3Prefix,
+      pathStyle: c.s3PathStyle,
+    );
+  }
+
+  Future<void> init() async {
+    deviceId = await store.meta('deviceId');
+    if (deviceId == null) {
+      deviceId = const Uuid().v4();
+      await store.setMeta('deviceId', deviceId!);
+      logInfo('hit, 首启生成设备号, device: $deviceId');
+    }
+    final raw = await store.meta('syncConfig');
+    if (raw != null) {
+      config = SyncConfig.fromJson(
+          (jsonDecode(raw) as Map).cast<String, Object?>());
+      _rebuildEngine();
+    }
+    _restartPoll();
+    notifyListeners();
+  }
+
+  Future<void> saveConfig(SyncConfig c) async {
+    config = c;
+    await store.setMeta('syncConfig', jsonEncode(c.toJson()));
+    _rebuildEngine();
+    _restartPoll();
+    logInfo('done, 同步配置已保存, backend: ${c.backend}, retentionDays: ${c.retentionDays}');
+    notifyListeners();
+  }
+
+  void _rebuildEngine() {
+    final c = config;
+    if (c == null) {
+      _engine = null;
+      return;
+    }
+    _engine = SyncEngine(
+      store: store,
+      backend: _backendFactory(c),
+      deviceId: deviceId!,
+      retentionDays: c.retentionDays,
+    );
+  }
+
+  void _restartPoll() {
+    _poll?.cancel();
+    if (configured) {
+      _poll = Timer.periodic(syncPollInterval, (_) => syncNow(trigger: '定时'));
+    }
+  }
+
+  void markLocalChanged() {
+    if (!configured) {
+      return;
+    }
+    _debounce?.cancel();
+    _debounce = Timer(syncDebounce, () => syncNow(trigger: '变更'));
+  }
+
+  Future<void> syncNow({required String trigger}) async {
+    final engine = _engine;
+    if (engine == null) {
+      logInfo('skip, 未配置同步后端, trigger: $trigger');
+      return;
+    }
+    if (syncing) {
+      logInfo('skip, 上一轮同步仍在进行, trigger: $trigger');
+      return;
+    }
+    syncing = true;
+    lastError = null;
+    notifyListeners();
+    try {
+      lastReport = await engine.syncNow();
+      lastSyncAt = DateTime.now().millisecondsSinceEpoch;
+    } catch (err) {
+      lastError = '$err';
+      logError('fail, 同步失败, trigger: $trigger, err: $err');
+    } finally {
+      syncing = false;
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    _debounce?.cancel();
+    super.dispose();
+  }
+}

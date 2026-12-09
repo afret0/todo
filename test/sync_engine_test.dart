@@ -57,6 +57,30 @@ void main() {
     expect(backend.ops.any((o) => o.contains('baseline')), isFalse);
   });
 
+  test('写之前必读: 先拉取合并再推送, 被远端压过的本地旧版本不上行', () async {
+    final backend = FakeBackend();
+    seedSegment(backend, 'dev-b', 1, [rec('t1', 500, 'dev-b')]);
+    final store = MemorySyncStore();
+    await store.upsert(rec('t1', 300, 'dev-a'));
+    await store.upsert(rec('t2', 600, 'dev-a'));
+    store.metas['lastCompactAt'] = '$now';
+    final engine = SyncEngine(
+        store: store, backend: backend, deviceId: 'dev-a', nowMs: () => now);
+
+    final report = await engine.syncNow();
+
+    expect(report.pulled, 1);
+    expect(report.pushed, 1);
+    final seg = SyncLayout.decodeSegment(
+        backend.objects[SyncLayout.segmentKey('dev-a', 1)]!);
+    expect(seg.map((r) => r.id), ['t2']);
+    expect(store.records['task/t1']!.deviceId, 'dev-b');
+    final firstPut = backend.ops.indexWhere((o) => o.startsWith('PUT'));
+    final remoteHeadGet =
+        backend.ops.indexOf('GET ${SyncLayout.headKey('dev-b')}');
+    expect(remoteHeadGet, lessThan(firstPut));
+  });
+
   test('删除经 tombstone 同通道传播到另一设备', () async {
     final backend = FakeBackend();
     final storeA = MemorySyncStore();

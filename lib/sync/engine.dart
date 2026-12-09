@@ -36,8 +36,8 @@ class SyncEngine {
   Future<SyncReport> syncNow() async {
     final report = SyncReport();
     try {
-      report.pushed = await push();
       await _pull(report);
+      report.pushed = await push();
       report.compacted = await compactIfDue();
     } catch (err) {
       logError('fail, 同步轮失败, device: $deviceId, err: $err');
