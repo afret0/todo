@@ -1,0 +1,292 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:todo/sync/engine.dart';
+import 'package:todo/sync/layout.dart';
+import 'package:todo/sync/record.dart';
+
+import 'helpers/fake_backend.dart';
+import 'helpers/memory_store.dart';
+
+SyncRecord rec(String id, int updatedAt, String device,
+        {bool deleted = false}) =>
+    SyncRecord(
+      table: 'task',
+      id: id,
+      deleted: deleted,
+      updatedAt: updatedAt,
+      deviceId: device,
+      payload: {'title': '标题$id'},
+    );
+
+void seedSegment(FakeBackend backend, String device, int seq,
+    List<SyncRecord> records,
+    {int baselineSeq = 0}) {
+  backend.objects[SyncLayout.segmentKey(device, seq)] =
+      SyncLayout.encodeSegment(records);
+  backend.objects[SyncLayout.headKey(device)] = SyncLayout.encodeHead(
+      SyncHead(latestSeq: seq, baselineSeq: baselineSeq));
+}
+
+void main() {
+  const now = 1700000000000;
+  const day = SyncEngine.dayMs;
+
+  test('下行只读 head 与缺失段, 不读基线, 二轮无段请求', () async {
+    final backend = FakeBackend();
+    seedSegment(backend, 'dev-b', 1, [rec('t1', 100, 'dev-b'), rec('t2', 200, 'dev-b')]);
+    backend.objects[SyncLayout.segmentKey('dev-b', 2)] =
+        SyncLayout.encodeSegment([rec('t3', 300, 'dev-b')]);
+    backend.objects[SyncLayout.headKey('dev-b')] =
+        SyncLayout.encodeHead(const SyncHead(latestSeq: 2));
+    final store = MemorySyncStore();
+    final engine = SyncEngine(
+        store: store, backend: backend, deviceId: 'dev-a', nowMs: () => now);
+
+    final report = await engine.syncNow();
+
+    expect(report.pulled, 3);
+    expect(store.records.length, 3);
+    expect(backend.ops, contains('GET ${SyncLayout.segmentKey('dev-b', 1)}'));
+    expect(backend.ops, contains('GET ${SyncLayout.segmentKey('dev-b', 2)}'));
+    expect(backend.ops.any((o) => o.contains('baseline')), isFalse);
+
+    backend.ops.clear();
+    await engine.syncNow();
+    expect(
+        backend.ops.where((o) => o.startsWith('GET') && o.contains('seg-')),
+        isEmpty);
+    expect(backend.ops.any((o) => o.contains('baseline')), isFalse);
+  });
+
+  test('删除经 tombstone 同通道传播到另一设备', () async {
+    final backend = FakeBackend();
+    final storeA = MemorySyncStore();
+    final engineA = SyncEngine(
+        store: storeA, backend: backend, deviceId: 'dev-a', nowMs: () => now);
+    final storeB = MemorySyncStore();
+    final engineB = SyncEngine(
+        store: storeB, backend: backend, deviceId: 'dev-b', nowMs: () => now);
+
+    await storeA.upsert(rec('t1', 100, 'dev-a'));
+    await engineA.push();
+    await engineB.syncNow();
+    expect(storeB.records['task/t1']!.deleted, isFalse);
+
+    await storeA.upsert(rec('t1', 200, 'dev-a', deleted: true));
+    await engineA.push();
+    await engineB.syncNow();
+    expect(storeB.records['task/t1']!.deleted, isTrue);
+  });
+
+  test('LWW 新时间戳赢, 乱序到达不回退', () async {
+    final backend = FakeBackend();
+    final storeA = MemorySyncStore();
+    final engineA = SyncEngine(
+        store: storeA, backend: backend, deviceId: 'dev-a', nowMs: () => now);
+    await storeA.upsert(rec('t1', 500, 'dev-a'));
+    await engineA.push();
+
+    final storeB = MemorySyncStore();
+    final engineB = SyncEngine(
+        store: storeB, backend: backend, deviceId: 'dev-b', nowMs: () => now);
+    await engineB.syncNow();
+    expect(storeB.records['task/t1']!.updatedAt, 500);
+
+    seedSegment(backend, 'dev-c', 1, [rec('t1', 300, 'dev-c')]);
+    final report = await engineB.syncNow();
+    expect(report.skipped, 1);
+    expect(storeB.records['task/t1']!.updatedAt, 500);
+    expect(storeB.records['task/t1']!.deviceId, 'dev-a');
+  });
+
+  test('同时间戳 deviceId 大者赢, 与到达顺序无关', () async {
+    final backend = FakeBackend();
+    seedSegment(backend, 'dev-b', 1, [rec('t1', 100, 'dev-b')]);
+    final store = MemorySyncStore();
+    final engine = SyncEngine(
+        store: store, backend: backend, deviceId: 'dev-x', nowMs: () => now);
+    await engine.syncNow();
+    expect(store.records['task/t1']!.deviceId, 'dev-b');
+
+    seedSegment(backend, 'dev-a', 1, [rec('t1', 100, 'dev-a')]);
+    await engine.syncNow();
+    expect(store.records['task/t1']!.deviceId, 'dev-b');
+
+    final backend2 = FakeBackend();
+    seedSegment(backend2, 'dev-a', 1, [rec('t1', 100, 'dev-a')]);
+    seedSegment(backend2, 'dev-b', 1, [rec('t1', 100, 'dev-b')]);
+    final store2 = MemorySyncStore();
+    final engine2 = SyncEngine(
+        store: store2, backend: backend2, deviceId: 'dev-x', nowMs: () => now);
+    await engine2.syncNow();
+    expect(store2.records['task/t1']!.deviceId, 'dev-b');
+  });
+
+  test('上行只推本机变更, 按批分段, 先写段后写 head', () async {
+    final backend = FakeBackend();
+    final store = MemorySyncStore();
+    await store.upsert(rec('t1', 100, 'dev-a'));
+    await store.upsert(rec('t2', 200, 'dev-b'));
+    await store.upsert(rec('t3', 300, 'dev-a'));
+    await store.upsert(rec('t4', 400, 'dev-a'));
+    final engine = SyncEngine(
+        store: store,
+        backend: backend,
+        deviceId: 'dev-a',
+        nowMs: () => now,
+        pushBatchLimit: 2);
+
+    final pushed = await engine.push();
+
+    expect(pushed, 3);
+    final seg1 = SyncLayout.decodeSegment(
+        backend.objects[SyncLayout.segmentKey('dev-a', 1)]!);
+    final seg2 = SyncLayout.decodeSegment(
+        backend.objects[SyncLayout.segmentKey('dev-a', 2)]!);
+    expect(seg1.map((r) => r.id), ['t1', 't3']);
+    expect(seg2.map((r) => r.id), ['t4']);
+    final head =
+        SyncLayout.decodeHead(backend.objects[SyncLayout.headKey('dev-a')]!);
+    expect(head.latestSeq, 2);
+    final putSeg =
+        backend.ops.indexOf('PUT ${SyncLayout.segmentKey('dev-a', 1)}');
+    final putHead = backend.ops.indexOf('PUT ${SyncLayout.headKey('dev-a')}');
+    expect(putSeg, lessThan(putHead));
+
+    expect(await engine.push(), 0);
+  });
+
+  test('压实: 快照含活记录剔老 tombstone, 旧段被清', () async {
+    final backend = FakeBackend();
+    final store = MemorySyncStore();
+    await store.upsert(rec('old', now - 200 * day, 'dev-a'));
+    await store.upsert(rec('gone', now - 100 * day, 'dev-a', deleted: true));
+    await store.upsert(rec('new', now - day, 'dev-a'));
+    final engine = SyncEngine(
+        store: store, backend: backend, deviceId: 'dev-a', nowMs: () => now);
+    await engine.push();
+
+    final compacted = await engine.compactIfDue();
+
+    expect(compacted, isTrue);
+    final baseline = SyncLayout.decodeBaseline(
+        backend.objects[SyncLayout.baselineKey('dev-a', 1)]!);
+    expect(baseline.map((r) => r.id).toSet(), {'old', 'new'});
+    final head =
+        SyncLayout.decodeHead(backend.objects[SyncLayout.headKey('dev-a')]!);
+    expect(head.baselineSeq, 1);
+    expect(head.latestSeq, 1);
+    expect(backend.objects.containsKey(SyncLayout.segmentKey('dev-a', 1)),
+        isFalse);
+    expect(await engine.compactIfDue(), isFalse);
+  });
+
+  test('离线超窗设备自动重建基线后继续增量', () async {
+    final backend = FakeBackend();
+    final storeA = MemorySyncStore();
+    await storeA.upsert(rec('old', now - 200 * day, 'dev-a'));
+    await storeA.upsert(rec('gone', now - 100 * day, 'dev-a', deleted: true));
+    final engineA = SyncEngine(
+        store: storeA, backend: backend, deviceId: 'dev-a', nowMs: () => now);
+    await engineA.push();
+    await engineA.compactIfDue();
+
+    final storeB = MemorySyncStore();
+    final engineB = SyncEngine(
+        store: storeB, backend: backend, deviceId: 'dev-b', nowMs: () => now);
+    final report = await engineB.syncNow();
+    expect(report.rebaselined, isTrue);
+    expect(storeB.records.keys.toSet(), {'task/old'});
+    expect(await storeB.consumedSeq('dev-a'), 1);
+
+    backend.ops.clear();
+    await storeA.upsert(rec('n2', now, 'dev-a'));
+    await engineA.push();
+    final report2 = await engineB.syncNow();
+    expect(report2.rebaselined, isFalse);
+    expect(report2.pulled, 1);
+    expect(backend.ops.any((o) => o.contains('baseline')), isFalse);
+    expect(backend.ops,
+        isNot(contains('GET ${SyncLayout.segmentKey('dev-a', 1)}')));
+    expect(backend.ops, contains('GET ${SyncLayout.segmentKey('dev-a', 2)}'));
+  });
+
+  test('重建保留未推送的本地变更', () async {
+    final backend = FakeBackend();
+    final storeA = MemorySyncStore();
+    await storeA.upsert(rec('remote', now - 200 * day, 'dev-a'));
+    final engineA = SyncEngine(
+        store: storeA, backend: backend, deviceId: 'dev-a', nowMs: () => now);
+    await engineA.push();
+    await engineA.compactIfDue();
+
+    final storeB = MemorySyncStore();
+    await storeB.upsert(rec('local', now, 'dev-b'));
+    final engineB = SyncEngine(
+        store: storeB, backend: backend, deviceId: 'dev-b', nowMs: () => now);
+    await engineB.bootstrap(trigger: '测试重建');
+
+    expect(storeB.records.keys.toSet(), {'task/remote', 'task/local'});
+    expect(await engineB.push(), 1);
+    final seg = SyncLayout.decodeSegment(
+        backend.objects[SyncLayout.segmentKey('dev-b', 1)]!);
+    expect(seg.single.id, 'local');
+  });
+
+  test('增量中途段 404 转重建, 重建读到新 head 的基线', () async {
+    final backend = FakeBackend();
+    seedSegment(backend, 'dev-a', 1, [rec('a1', 100, 'dev-a')]);
+    backend.objects[SyncLayout.segmentKey('dev-a', 2)] =
+        SyncLayout.encodeSegment([rec('a2', 200, 'dev-a')]);
+    backend.objects[SyncLayout.segmentKey('dev-a', 3)] =
+        SyncLayout.encodeSegment([rec('a3', 300, 'dev-a')]);
+    backend.objects[SyncLayout.headKey('dev-a')] =
+        SyncLayout.encodeHead(const SyncHead(latestSeq: 3));
+
+    final storeB = MemorySyncStore();
+    await storeB.upsert(rec('a1', 100, 'dev-a'));
+    await storeB.setConsumedSeq('dev-a', 1);
+    var fired = false;
+    backend.onGet = (key) {
+      if (key == SyncLayout.segmentKey('dev-a', 2) && !fired) {
+        fired = true;
+        backend.objects[SyncLayout.baselineKey('dev-a', 3)] =
+            SyncLayout.encodeBaseline([
+          rec('a1', 100, 'dev-a'),
+          rec('a2', 200, 'dev-a'),
+          rec('a3', 300, 'dev-a'),
+        ], now);
+        backend.objects[SyncLayout.headKey('dev-a')] = SyncLayout.encodeHead(
+            const SyncHead(latestSeq: 3, baselineSeq: 3, compactAt: now));
+        backend.objects.remove(SyncLayout.segmentKey('dev-a', 1));
+        backend.objects.remove(SyncLayout.segmentKey('dev-a', 2));
+        backend.objects.remove(SyncLayout.segmentKey('dev-a', 3));
+      }
+    };
+    final engineB = SyncEngine(
+        store: storeB, backend: backend, deviceId: 'dev-b', nowMs: () => now);
+
+    final report = await engineB.syncNow();
+
+    expect(report.rebaselined, isTrue);
+    expect(storeB.records.keys.toSet(), {'task/a1', 'task/a2', 'task/a3'});
+    expect(await storeB.consumedSeq('dev-a'), 3);
+  });
+
+  test('段与 head 编解码往返, 中文与 tombstone 不丢', () {
+    final records = [
+      rec('t1', 100, 'dev-a'),
+      rec('t2', 200, 'dev-a', deleted: true),
+    ];
+    final decoded =
+        SyncLayout.decodeSegment(SyncLayout.encodeSegment(records));
+    expect(decoded.length, 2);
+    expect(decoded[0].payload['title'], '标题t1');
+    expect(decoded[1].deleted, isTrue);
+
+    const head = SyncHead(latestSeq: 7, baselineSeq: 3, compactAt: now);
+    final head2 = SyncLayout.decodeHead(SyncLayout.encodeHead(head));
+    expect(head2.latestSeq, 7);
+    expect(head2.baselineSeq, 3);
+    expect(head2.compactAt, now);
+  });
+}
