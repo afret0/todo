@@ -25,4 +25,6 @@ abstract class SyncStore {
   Future<Uint8List?> blobBytes(String hash);
 
   Future<void> putBlob(String hash, Uint8List bytes);
+
+  Future<int> pruneBlobCache();
 }

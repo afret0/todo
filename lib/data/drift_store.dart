@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 
+import '../core/app_log.dart';
 import '../sync/record.dart';
 import '../sync/store.dart';
 import 'db.dart';
@@ -216,6 +217,20 @@ class DriftSyncStore implements SyncStore {
     return db
         .into(db.blobCache)
         .insertOnConflictUpdate(BlobCacheCompanion.insert(hash: hash, bytes: bytes));
+  }
+
+  @override
+  Future<int> pruneBlobCache() async {
+    final deleted = await db.customUpdate(
+      'DELETE FROM blob_cache WHERE hash NOT IN '
+      '(SELECT blob_hash FROM attachment WHERE deleted = 0)',
+      updates: {db.blobCache},
+      updateKind: UpdateKind.delete,
+    );
+    if (deleted > 0) {
+      logInfo('done, 本地附件缓存已清理, deleted: $deleted');
+    }
+    return deleted;
   }
 
   SyncRecord _fromRow(String sqlTable, Map<String, Object?> d) {

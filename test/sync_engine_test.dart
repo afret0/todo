@@ -409,6 +409,29 @@ void main() {
     expect(backend.blobs.containsKey(SyncLayout.blobKey('orphan')), isFalse);
   });
 
+  test('同步轮后本地缓存无活引用即清, 活引用与未推送字节保留', () async {
+    final backend = FakeBackend();
+    final store = MemorySyncStore();
+    final bytes = Uint8List.fromList([1, 2, 3]);
+    await store.upsert(att('a1', 100, 'dev-b', 'h-del'));
+    await store.upsert(att('a2', 100, 'dev-b', 'h-live'));
+    await store.upsert(att('a3', 100, 'dev-a', 'h-pending'));
+    for (final h in ['h-del', 'h-live', 'h-pending']) {
+      await store.putBlob(h, bytes);
+    }
+    seedSegment(backend, 'dev-b', 1,
+        [att('a1', 200, 'dev-b', 'h-del', deleted: true)]);
+    final engine = SyncEngine(
+        store: store, backend: backend, deviceId: 'dev-a', nowMs: () => now);
+
+    await engine.syncNow();
+
+    expect(await store.blobBytes('h-del'), isNull);
+    expect(await store.blobBytes('h-live'), bytes);
+    expect(await store.blobBytes('h-pending'), bytes);
+    expect(backend.blobs[SyncLayout.blobKey('h-pending')], bytes);
+  });
+
   test('无引用孤儿 blob 首见只标记, 保留窗内不删', () async {
     final backend = FakeBackend();
     final store = MemorySyncStore();

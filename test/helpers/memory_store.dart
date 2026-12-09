@@ -66,4 +66,20 @@ class MemorySyncStore implements SyncStore {
   Future<void> putBlob(String hash, Uint8List bytes) async {
     blobStore[hash] = bytes;
   }
+
+  @override
+  Future<int> pruneBlobCache() async {
+    final live = records.values
+        .where((r) =>
+            r.table == 'attachment' &&
+            !r.deleted &&
+            r.payload['blobHash'] is String)
+        .map((r) => r.payload['blobHash'] as String)
+        .toSet();
+    final stale = blobStore.keys.where((h) => !live.contains(h)).toList();
+    for (final h in stale) {
+      blobStore.remove(h);
+    }
+    return stale.length;
+  }
 }

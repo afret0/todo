@@ -383,6 +383,7 @@ class TodoService {
     for (final a in atts) {
       await _putAttachment(a, deleted: true);
     }
+    await store.pruneBlobCache();
     logInfo('done, 删除任务, task: ${row.id}, steps: ${steps.length}, attachments: ${atts.length}');
     onChanged();
   }
@@ -451,28 +452,31 @@ class TodoService {
       throw ArgumentError('attachment too large: ${bytes.length}');
     }
     final hash = sha256.convert(bytes).toString();
-    await store.putBlob(hash, bytes);
     final id = const Uuid().v4();
-    await store.upsert(SyncRecord(
-      table: 'attachment',
-      id: id,
-      deleted: false,
-      updatedAt: _now,
-      deviceId: deviceId,
-      payload: {
-        'taskId': taskId,
-        'name': name,
-        'size': bytes.length,
-        'blobHash': hash,
-        'createdAt': _now,
-      },
-    ));
+    await db.transaction(() async {
+      await store.putBlob(hash, bytes);
+      await store.upsert(SyncRecord(
+        table: 'attachment',
+        id: id,
+        deleted: false,
+        updatedAt: _now,
+        deviceId: deviceId,
+        payload: {
+          'taskId': taskId,
+          'name': name,
+          'size': bytes.length,
+          'blobHash': hash,
+          'createdAt': _now,
+        },
+      ));
+    });
     onChanged();
     return id;
   }
 
   Future<void> deleteAttachment(AttachmentRow row) async {
     await _putAttachment(row, deleted: true);
+    await store.pruneBlobCache();
     logInfo('done, 删除附件, attachment: ${row.id}, task: ${row.taskId}');
   }
 

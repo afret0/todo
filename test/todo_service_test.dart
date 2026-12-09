@@ -248,6 +248,55 @@ void main() {
     expect(await service.watchAttachments(id).first, isEmpty);
   });
 
+  test('删附件即清无活引用的本地字节, 同哈希仍有活引用则保留', () async {
+    await service.seedDefaultList();
+    final id = await service.addTask(
+        listId: TodoService.defaultListId, title: 'a');
+    final bytes = Uint8List.fromList([9, 9]);
+    final hash = sha256.convert(bytes).toString();
+    final a1 = await service.addAttachment(
+        taskId: id, name: 'x', bytes: bytes);
+    final a2 = await service.addAttachment(
+        taskId: id, name: 'y', bytes: bytes);
+    final other = await service.addAttachment(
+        taskId: id, name: 'z', bytes: Uint8List.fromList([7]));
+
+    Future<AttachmentRow> attRow(String attId) =>
+        (db.select(db.attachment)..where((a) => a.id.equals(attId)))
+            .getSingle();
+
+    await service.deleteAttachment(await attRow(a1));
+    expect(await store.blobBytes(hash), bytes);
+
+    await service.deleteAttachment(await attRow(a2));
+    expect(await store.blobBytes(hash), isNull);
+    expect(await store.blobBytes(sha256.convert([7]).toString()), isNotNull);
+
+    await service.deleteAttachment(await attRow(other));
+    expect(await db.select(db.blobCache).get(), isEmpty);
+  });
+
+  test('删除任务与删除清单级联清掉无活引用的本地字节', () async {
+    await service.seedDefaultList();
+    final listId = await service.addList('杂物');
+    final t1 = await service.addTask(listId: listId, title: 'a');
+    final t2 = await service.addTask(listId: listId, title: 'b');
+    final b1 = Uint8List.fromList([1]);
+    final b2 = Uint8List.fromList([2]);
+    await service.addAttachment(taskId: t1, name: 'x', bytes: b1);
+    await service.addAttachment(taskId: t2, name: 'y', bytes: b2);
+
+    await service.deleteTask(await taskRow(t1));
+    expect(await store.blobBytes(sha256.convert(b1).toString()), isNull);
+    expect(await store.blobBytes(sha256.convert(b2).toString()), b2);
+
+    final listRow = await (db.select(db.taskList)
+          ..where((t) => t.id.equals(listId)))
+        .getSingle();
+    await service.deleteList(listRow);
+    expect(await db.select(db.blobCache).get(), isEmpty);
+  });
+
   test('完成重复任务不克隆附件', () async {
     await service.seedDefaultList();
     final id = await service.addTask(

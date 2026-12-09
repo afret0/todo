@@ -39,6 +39,11 @@ class SyncEngine {
       await _pull(report);
       report.pushed = await push();
       report.compacted = await compactIfDue();
+      try {
+        await store.pruneBlobCache();
+      } catch (err) {
+        logError('fail, 本地附件缓存清理失败, err: $err');
+      }
     } catch (err) {
       logError('fail, 同步轮失败, device: $deviceId, err: $err');
       rethrow;
