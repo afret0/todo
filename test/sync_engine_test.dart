@@ -1,4 +1,7 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:todo/sync/backend.dart';
 import 'package:todo/sync/engine.dart';
 import 'package:todo/sync/layout.dart';
 import 'package:todo/sync/record.dart';
@@ -15,6 +18,23 @@ SyncRecord rec(String id, int updatedAt, String device,
       updatedAt: updatedAt,
       deviceId: device,
       payload: {'title': '标题$id'},
+    );
+
+SyncRecord att(String id, int updatedAt, String device, String hash,
+        {bool deleted = false}) =>
+    SyncRecord(
+      table: 'attachment',
+      id: id,
+      deleted: deleted,
+      updatedAt: updatedAt,
+      deviceId: device,
+      payload: {
+        'taskId': 't1',
+        'name': '$id.bin',
+        'size': 3,
+        'blobHash': hash,
+        'createdAt': 1,
+      },
     );
 
 void seedSegment(FakeBackend backend, String device, int seq,
@@ -312,5 +332,108 @@ void main() {
     expect(head2.latestSeq, 7);
     expect(head2.baselineSeq, 3);
     expect(head2.compactAt, now);
+  });
+
+  test('附件 push 先传缺失 blob 再写段; 已存在跳过; tombstone 不传; pull 不下载', () async {
+    final backend = FakeBackend();
+    final store = MemorySyncStore();
+    final bytes = Uint8List.fromList([1, 2, 3]);
+    await store.putBlob('h1', bytes);
+    await store.putBlob('h2', bytes);
+    backend.blobs[SyncLayout.blobKey('h2')] = bytes;
+    await store.upsert(att('a1', 100, 'dev-a', 'h1'));
+    await store.upsert(att('a2', 200, 'dev-a', 'h2'));
+    await store.upsert(att('a3', 300, 'dev-a', 'h3', deleted: true));
+    final engine = SyncEngine(
+        store: store, backend: backend, deviceId: 'dev-a', nowMs: () => now);
+
+    await engine.push();
+
+    expect(backend.blobs[SyncLayout.blobKey('h1')], bytes);
+    expect(backend.ops, contains('EXISTS ${SyncLayout.blobKey('h2')}'));
+    expect(backend.ops, isNot(contains('PUTB ${SyncLayout.blobKey('h2')}')));
+    expect(backend.ops, isNot(contains('PUTB ${SyncLayout.blobKey('h3')}')));
+    final putBlob =
+        backend.ops.indexOf('PUTB ${SyncLayout.blobKey('h1')}');
+    final putSeg =
+        backend.ops.indexOf('PUT ${SyncLayout.segmentKey('dev-a', 1)}');
+    final putHead =
+        backend.ops.indexOf('PUT ${SyncLayout.headKey('dev-a')}');
+    expect(putBlob, greaterThanOrEqualTo(0));
+    expect(putBlob, lessThan(putSeg));
+    expect(putSeg, lessThan(putHead));
+
+    final storeB = MemorySyncStore();
+    final engineB = SyncEngine(
+        store: storeB, backend: backend, deviceId: 'dev-b', nowMs: () => now);
+    backend.ops.clear();
+    await engineB.syncNow();
+    expect(storeB.records.keys, contains('attachment/a1'));
+    expect(await storeB.blobBytes('h1'), isNull);
+    expect(backend.ops.any((o) => o.startsWith('GETB')), isFalse);
+  });
+
+  test('本机 blob 缺失时 push 报错, 游标不动不写段', () async {
+    final backend = FakeBackend();
+    final store = MemorySyncStore();
+    await store.upsert(att('a1', 100, 'dev-a', 'gone'));
+    final engine = SyncEngine(
+        store: store, backend: backend, deviceId: 'dev-a', nowMs: () => now);
+
+    await expectLater(engine.push(), throwsA(isA<SyncBackendException>()));
+    expect(await store.meta('uploadCursorMs'), isNull);
+    expect(backend.ops.any((o) => o.startsWith('PUT')), isFalse);
+  });
+
+  test('blob 清理: 活引用保留, 墓碑超窗删, 孤儿首见标记超窗删', () async {
+    final backend = FakeBackend();
+    final store = MemorySyncStore();
+    final bytes = Uint8List.fromList([1]);
+    for (final h in ['live', 'recent', 'old', 'orphan']) {
+      backend.blobs[SyncLayout.blobKey(h)] = bytes;
+    }
+    await store.upsert(att('a-live', now - 200 * day, 'dev-b', 'live'));
+    await store.upsert(
+        att('a-recent', now - 10 * day, 'dev-a', 'recent', deleted: true));
+    await store.upsert(
+        att('a-old', now - 100 * day, 'dev-a', 'old', deleted: true));
+    store.metas['blobOrphan:orphan'] = '${now - 100 * day}';
+    final engine = SyncEngine(
+        store: store, backend: backend, deviceId: 'dev-a', nowMs: () => now);
+
+    await engine.compactIfDue();
+
+    expect(backend.blobs.keys,
+        containsAll([SyncLayout.blobKey('live'), SyncLayout.blobKey('recent')]));
+    expect(backend.blobs.containsKey(SyncLayout.blobKey('old')), isFalse);
+    expect(backend.blobs.containsKey(SyncLayout.blobKey('orphan')), isFalse);
+  });
+
+  test('无引用孤儿 blob 首见只标记, 保留窗内不删', () async {
+    final backend = FakeBackend();
+    final store = MemorySyncStore();
+    backend.blobs[SyncLayout.blobKey('fresh')] = Uint8List.fromList([1]);
+    final engine = SyncEngine(
+        store: store, backend: backend, deviceId: 'dev-a', nowMs: () => now);
+
+    await engine.compactIfDue();
+
+    expect(backend.blobs.containsKey(SyncLayout.blobKey('fresh')), isTrue);
+    expect(store.metas['blobOrphan:fresh'], '$now');
+  });
+
+  test('空远端不重建: head 全缺失时保留本地镜像与未推送变更', () async {
+    final backend = FakeBackend();
+    final store = MemorySyncStore();
+    await store.upsert(rec('mirror', 100, 'dev-b'));
+    await store.upsert(rec('pending', 200, 'dev-a'));
+    await store.setConsumedSeq('dev-b', 1);
+    final engine = SyncEngine(
+        store: store, backend: backend, deviceId: 'dev-a', nowMs: () => now);
+
+    await engine.bootstrap(trigger: '段404');
+
+    expect(store.records.keys.toSet(), {'task/mirror', 'task/pending'});
+    expect(await store.consumedSeq('dev-b'), 1);
   });
 }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
@@ -69,6 +70,12 @@ class S3Backend implements SyncBackend {
 
   @override
   Future<String?> get(String key) async {
+    final bytes = await getBytes(key);
+    return bytes == null ? null : utf8.decode(bytes);
+  }
+
+  @override
+  Future<Uint8List?> getBytes(String key) async {
     final res = await _request('GET', _objectUrl(key));
     if (res.statusCode == 404) {
       return null;
@@ -77,17 +84,32 @@ class S3Backend implements SyncBackend {
       throw SyncBackendException('s3 get $key ${_errorBody(res)}',
           statusCode: res.statusCode);
     }
-    return utf8.decode(res.bodyBytes);
+    return res.bodyBytes;
   }
 
   @override
-  Future<void> put(String key, String body) async {
-    final res =
-        await _request('PUT', _objectUrl(key), body: utf8.encode(body));
+  Future<void> put(String key, String body) =>
+      putBytes(key, Uint8List.fromList(utf8.encode(body)));
+
+  @override
+  Future<void> putBytes(String key, Uint8List bytes) async {
+    final res = await _request('PUT', _objectUrl(key), body: bytes);
     if (res.statusCode != 200) {
       throw SyncBackendException('s3 put $key ${_errorBody(res)}',
           statusCode: res.statusCode);
     }
+  }
+
+  @override
+  Future<bool> exists(String key) async {
+    final res = await _request('HEAD', _objectUrl(key));
+    if (res.statusCode == 404) {
+      return false;
+    }
+    if (res.statusCode != 200) {
+      throw SyncBackendException('s3 head $key', statusCode: res.statusCode);
+    }
+    return true;
   }
 
   @override
@@ -105,14 +127,22 @@ class S3Backend implements SyncBackend {
   Future<void> ensureDeviceDir(String deviceId) async {}
 
   @override
-  Future<List<String>> listDeviceIds() async {
-    final ids = <String>[];
+  Future<List<String>> listDeviceIds() =>
+      _list('${SyncLayout.devicesRoot}/', dirs: true);
+
+  @override
+  Future<List<String>> listBlobs() =>
+      _list('${SyncLayout.blobsRoot}/', dirs: false);
+
+  Future<List<String>> _list(String relativePrefix,
+      {required bool dirs}) async {
+    final names = <String>[];
     String? token;
-    final devicePrefix = '$_prefix${SyncLayout.devicesRoot}/';
+    final fullPrefix = '$_prefix$relativePrefix';
     while (true) {
       final query = {
         'list-type': '2',
-        'prefix': devicePrefix,
+        'prefix': fullPrefix,
         'delimiter': '/',
         'continuation-token': ?token,
       };
@@ -121,19 +151,32 @@ class S3Backend implements SyncBackend {
         return [];
       }
       if (res.statusCode != 200) {
-        throw SyncBackendException('s3 list devices ${_errorBody(res)}',
+        throw SyncBackendException('s3 list $relativePrefix ${_errorBody(res)}',
             statusCode: res.statusCode);
       }
       final doc = XmlDocument.parse(utf8.decode(res.bodyBytes));
-      for (final cp
-          in doc.findAllElements('CommonPrefixes', namespaceUri: '*')) {
-        final p = cp.getElement('Prefix', namespaceUri: '*')?.innerText;
-        if (p == null || !p.startsWith(devicePrefix)) {
-          continue;
+      if (dirs) {
+        for (final cp
+            in doc.findAllElements('CommonPrefixes', namespaceUri: '*')) {
+          final p = cp.getElement('Prefix', namespaceUri: '*')?.innerText;
+          if (p == null || !p.startsWith(fullPrefix)) {
+            continue;
+          }
+          final id = p.substring(fullPrefix.length).replaceAll('/', '');
+          if (id.isNotEmpty) {
+            names.add(id);
+          }
         }
-        final id = p.substring(devicePrefix.length).replaceAll('/', '');
-        if (id.isNotEmpty) {
-          ids.add(id);
+      } else {
+        for (final c in doc.findAllElements('Contents', namespaceUri: '*')) {
+          final k = c.getElement('Key', namespaceUri: '*')?.innerText;
+          if (k == null || !k.startsWith(fullPrefix)) {
+            continue;
+          }
+          final name = k.substring(fullPrefix.length);
+          if (name.isNotEmpty && !name.contains('/')) {
+            names.add(name);
+          }
         }
       }
       final truncated = doc
@@ -152,6 +195,6 @@ class S3Backend implements SyncBackend {
         break;
       }
     }
-    return ids;
+    return names;
   }
 }

@@ -2966,6 +2966,214 @@ class AttachmentCompanion extends UpdateCompanion<AttachmentRow> {
   }
 }
 
+class $BlobCacheTable extends BlobCache
+    with TableInfo<$BlobCacheTable, BlobCacheEntry> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $BlobCacheTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _hashMeta = const VerificationMeta('hash');
+  @override
+  late final GeneratedColumn<String> hash = GeneratedColumn<String>(
+    'hash',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bytesMeta = const VerificationMeta('bytes');
+  @override
+  late final GeneratedColumn<Uint8List> bytes = GeneratedColumn<Uint8List>(
+    'bytes',
+    aliasedName,
+    false,
+    type: DriftSqlType.blob,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [hash, bytes];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'blob_cache';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<BlobCacheEntry> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('hash')) {
+      context.handle(
+        _hashMeta,
+        hash.isAcceptableOrUnknown(data['hash']!, _hashMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_hashMeta);
+    }
+    if (data.containsKey('bytes')) {
+      context.handle(
+        _bytesMeta,
+        bytes.isAcceptableOrUnknown(data['bytes']!, _bytesMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bytesMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {hash};
+  @override
+  BlobCacheEntry map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return BlobCacheEntry(
+      hash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}hash'],
+      )!,
+      bytes: attachedDatabase.typeMapping.read(
+        DriftSqlType.blob,
+        data['${effectivePrefix}bytes'],
+      )!,
+    );
+  }
+
+  @override
+  $BlobCacheTable createAlias(String alias) {
+    return $BlobCacheTable(attachedDatabase, alias);
+  }
+}
+
+class BlobCacheEntry extends DataClass implements Insertable<BlobCacheEntry> {
+  final String hash;
+  final Uint8List bytes;
+  const BlobCacheEntry({required this.hash, required this.bytes});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['hash'] = Variable<String>(hash);
+    map['bytes'] = Variable<Uint8List>(bytes);
+    return map;
+  }
+
+  BlobCacheCompanion toCompanion(bool nullToAbsent) {
+    return BlobCacheCompanion(hash: Value(hash), bytes: Value(bytes));
+  }
+
+  factory BlobCacheEntry.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return BlobCacheEntry(
+      hash: serializer.fromJson<String>(json['hash']),
+      bytes: serializer.fromJson<Uint8List>(json['bytes']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'hash': serializer.toJson<String>(hash),
+      'bytes': serializer.toJson<Uint8List>(bytes),
+    };
+  }
+
+  BlobCacheEntry copyWith({String? hash, Uint8List? bytes}) =>
+      BlobCacheEntry(hash: hash ?? this.hash, bytes: bytes ?? this.bytes);
+  BlobCacheEntry copyWithCompanion(BlobCacheCompanion data) {
+    return BlobCacheEntry(
+      hash: data.hash.present ? data.hash.value : this.hash,
+      bytes: data.bytes.present ? data.bytes.value : this.bytes,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BlobCacheEntry(')
+          ..write('hash: $hash, ')
+          ..write('bytes: $bytes')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(hash, $driftBlobEquality.hash(bytes));
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is BlobCacheEntry &&
+          other.hash == this.hash &&
+          $driftBlobEquality.equals(other.bytes, this.bytes));
+}
+
+class BlobCacheCompanion extends UpdateCompanion<BlobCacheEntry> {
+  final Value<String> hash;
+  final Value<Uint8List> bytes;
+  final Value<int> rowid;
+  const BlobCacheCompanion({
+    this.hash = const Value.absent(),
+    this.bytes = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  BlobCacheCompanion.insert({
+    required String hash,
+    required Uint8List bytes,
+    this.rowid = const Value.absent(),
+  }) : hash = Value(hash),
+       bytes = Value(bytes);
+  static Insertable<BlobCacheEntry> custom({
+    Expression<String>? hash,
+    Expression<Uint8List>? bytes,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (hash != null) 'hash': hash,
+      if (bytes != null) 'bytes': bytes,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  BlobCacheCompanion copyWith({
+    Value<String>? hash,
+    Value<Uint8List>? bytes,
+    Value<int>? rowid,
+  }) {
+    return BlobCacheCompanion(
+      hash: hash ?? this.hash,
+      bytes: bytes ?? this.bytes,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (hash.present) {
+      map['hash'] = Variable<String>(hash.value);
+    }
+    if (bytes.present) {
+      map['bytes'] = Variable<Uint8List>(bytes.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BlobCacheCompanion(')
+          ..write('hash: $hash, ')
+          ..write('bytes: $bytes, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $SyncMetaTable extends SyncMeta
     with TableInfo<$SyncMetaTable, SyncMetaEntry> {
   @override
@@ -3391,6 +3599,7 @@ abstract class _$AppDb extends GeneratedDatabase {
   late final $TaskTable task = $TaskTable(this);
   late final $StepTable step = $StepTable(this);
   late final $AttachmentTable attachment = $AttachmentTable(this);
+  late final $BlobCacheTable blobCache = $BlobCacheTable(this);
   late final $SyncMetaTable syncMeta = $SyncMetaTable(this);
   late final $DeviceWatermarkTable deviceWatermark = $DeviceWatermarkTable(
     this,
@@ -3405,6 +3614,7 @@ abstract class _$AppDb extends GeneratedDatabase {
     task,
     step,
     attachment,
+    blobCache,
     syncMeta,
     deviceWatermark,
   ];
@@ -4859,6 +5069,151 @@ typedef $$AttachmentTableProcessedTableManager =
       AttachmentRow,
       PrefetchHooks Function()
     >;
+typedef $$BlobCacheTableCreateCompanionBuilder = BlobCacheCompanion Function({
+  required String hash,
+  required Uint8List bytes,
+  Value<int> rowid,
+});
+typedef $$BlobCacheTableUpdateCompanionBuilder = BlobCacheCompanion Function({
+  Value<String> hash,
+  Value<Uint8List> bytes,
+  Value<int> rowid,
+});
+
+class $$BlobCacheTableFilterComposer
+    extends Composer<_$AppDb, $BlobCacheTable> {
+  $$BlobCacheTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get hash => $composableBuilder(
+    column: $table.hash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<Uint8List> get bytes => $composableBuilder(
+    column: $table.bytes,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$BlobCacheTableOrderingComposer
+    extends Composer<_$AppDb, $BlobCacheTable> {
+  $$BlobCacheTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get hash => $composableBuilder(
+    column: $table.hash,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<Uint8List> get bytes => $composableBuilder(
+    column: $table.bytes,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$BlobCacheTableAnnotationComposer
+    extends Composer<_$AppDb, $BlobCacheTable> {
+  $$BlobCacheTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get hash =>
+      $composableBuilder(column: $table.hash, builder: (column) => column);
+
+  GeneratedColumn<Uint8List> get bytes =>
+      $composableBuilder(column: $table.bytes, builder: (column) => column);
+}
+
+class $$BlobCacheTableTableManager
+    extends
+        RootTableManager<
+          _$AppDb,
+          $BlobCacheTable,
+          BlobCacheEntry,
+          $$BlobCacheTableFilterComposer,
+          $$BlobCacheTableOrderingComposer,
+          $$BlobCacheTableAnnotationComposer,
+          $$BlobCacheTableCreateCompanionBuilder,
+          $$BlobCacheTableUpdateCompanionBuilder,
+          (
+            BlobCacheEntry,
+            BaseReferences<_$AppDb, $BlobCacheTable, BlobCacheEntry>,
+          ),
+          BlobCacheEntry,
+          PrefetchHooks Function()
+        > {
+  $$BlobCacheTableTableManager(_$AppDb db, $BlobCacheTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$BlobCacheTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$BlobCacheTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$BlobCacheTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<String> hash = const Value.absent(),
+            Value<Uint8List> bytes = const Value.absent(),
+            Value<int> rowid = const Value.absent(),
+          }) => BlobCacheCompanion(hash: hash, bytes: bytes, rowid: rowid),
+          createCompanionCallback:
+              ({
+                required String hash,
+                required Uint8List bytes,
+                Value<int> rowid = const Value.absent(),
+              }) => BlobCacheCompanion.insert(
+                hash: hash,
+                bytes: bytes,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$BlobCacheTable, BlobCacheEntry>(table),
+                  BaseReferences<_$AppDb, $BlobCacheTable, BlobCacheEntry>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$BlobCacheTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDb,
+      $BlobCacheTable,
+      BlobCacheEntry,
+      $$BlobCacheTableFilterComposer,
+      $$BlobCacheTableOrderingComposer,
+      $$BlobCacheTableAnnotationComposer,
+      $$BlobCacheTableCreateCompanionBuilder,
+      $$BlobCacheTableUpdateCompanionBuilder,
+      (
+        BlobCacheEntry,
+        BaseReferences<_$AppDb, $BlobCacheTable, BlobCacheEntry>,
+      ),
+      BlobCacheEntry,
+      PrefetchHooks Function()
+    >;
 typedef $$SyncMetaTableCreateCompanionBuilder = SyncMetaCompanion Function({
   required String key,
   required String value,
@@ -5165,6 +5520,8 @@ class $AppDbManager {
   $$StepTableTableManager get step => $$StepTableTableManager(_db, _db.step);
   $$AttachmentTableTableManager get attachment =>
       $$AttachmentTableTableManager(_db, _db.attachment);
+  $$BlobCacheTableTableManager get blobCache =>
+      $$BlobCacheTableTableManager(_db, _db.blobCache);
   $$SyncMetaTableTableManager get syncMeta =>
       $$SyncMetaTableTableManager(_db, _db.syncMeta);
   $$DeviceWatermarkTableTableManager get deviceWatermark =>

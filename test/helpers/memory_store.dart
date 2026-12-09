@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:todo/sync/record.dart';
 import 'package:todo/sync/store.dart';
 
@@ -5,6 +7,7 @@ class MemorySyncStore implements SyncStore {
   final Map<String, SyncRecord> records = {};
   final Map<String, String> metas = {};
   final Map<String, int> consumed = {};
+  final Map<String, Uint8List> blobStore = {};
 
   @override
   Future<List<SyncRecord>> changedAfter(int afterMs, String afterId, int limit,
@@ -54,5 +57,13 @@ class MemorySyncStore implements SyncStore {
   @override
   Future<void> setMeta(String key, String value) async {
     metas[key] = value;
+  }
+
+  @override
+  Future<Uint8List?> blobBytes(String hash) async => blobStore[hash];
+
+  @override
+  Future<void> putBlob(String hash, Uint8List bytes) async {
+    blobStore[hash] = bytes;
   }
 }

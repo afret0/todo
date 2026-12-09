@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/app_log.dart';
 import '../sync/backend.dart';
 import '../sync/engine.dart';
+import '../sync/layout.dart';
 import '../sync/s3_backend.dart';
 import '../sync/store.dart';
 import '../sync/webdav_backend.dart';
@@ -32,6 +34,7 @@ class SyncController extends ChangeNotifier {
   SyncEngine? _engine;
   Timer? _poll;
   Timer? _debounce;
+  final Map<String, Future<Uint8List>> _blobDownloads = {};
 
   bool get configured => _engine != null;
 
@@ -142,6 +145,36 @@ class SyncController extends ChangeNotifier {
       syncing = false;
       notifyListeners();
     }
+  }
+
+  Future<Uint8List> ensureBlob(String hash) async {
+    final cached = await store.blobBytes(hash);
+    if (cached != null) {
+      return cached;
+    }
+    final engine = _engine;
+    if (engine == null) {
+      logInfo('skip, 未配置同步后端无法下载附件, hash: $hash');
+      throw StateError('sync not configured');
+    }
+    return _blobDownloads.putIfAbsent(hash, () async {
+      try {
+        final bytes = await engine.backend.getBytes(SyncLayout.blobKey(hash));
+        if (bytes == null) {
+          logInfo('skip, 远端附件 blob 不存在, hash: $hash');
+          throw StateError('blob missing on remote');
+        }
+        if (sha256.convert(bytes).toString() != hash) {
+          logError('fail, 附件内容校验不一致, hash: $hash, size: ${bytes.length}');
+          throw StateError('blob hash mismatch, hash: $hash');
+        }
+        await store.putBlob(hash, bytes);
+        logInfo('done, 附件已下载, hash: $hash, size: ${bytes.length}');
+        return bytes;
+      } finally {
+        _blobDownloads.remove(hash);
+      }
+    });
   }
 
   @override

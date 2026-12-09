@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo/data/db.dart';
@@ -194,5 +197,73 @@ void main() {
     final row = await taskRow(id);
     expect(row.dueAt, service.todayMs);
     expect(RepeatRule.decode(row.repeatRule)!.type, 'daily');
+  });
+
+  test('添加附件写 blob 缓存与记录, 超 25MB 拒绝', () async {
+    await service.seedDefaultList();
+    final id = await service.addTask(
+        listId: TodoService.defaultListId, title: 'a');
+    final bytes = Uint8List.fromList([1, 2, 3]);
+    final attId = await service.addAttachment(
+        taskId: id, name: 'f.bin', bytes: bytes);
+
+    final rec = (await store.record('attachment', attId))!;
+    final hash = sha256.convert(bytes).toString();
+    expect(rec.deleted, isFalse);
+    expect(rec.payload['taskId'], id);
+    expect(rec.payload['name'], 'f.bin');
+    expect(rec.payload['size'], 3);
+    expect(rec.payload['blobHash'], hash);
+    expect(await store.blobBytes(hash), bytes);
+    expect(changes, greaterThan(0));
+
+    expect(
+        () => service.addAttachment(
+            taskId: id,
+            name: 'big.bin',
+            bytes: Uint8List(TodoService.maxAttachmentBytes + 1)),
+        throwsArgumentError);
+    final atts = await service.watchAttachments(id).first;
+    expect(atts.map((a) => a.name), ['f.bin']);
+  });
+
+  test('删除附件走墓碑, 删除任务级联附件墓碑', () async {
+    await service.seedDefaultList();
+    final id = await service.addTask(
+        listId: TodoService.defaultListId, title: 'a');
+    final a1 = await service.addAttachment(
+        taskId: id, name: 'x', bytes: Uint8List.fromList([1]));
+    final a2 = await service.addAttachment(
+        taskId: id, name: 'y', bytes: Uint8List.fromList([2]));
+
+    final a1Row = await (db.select(db.attachment)
+          ..where((a) => a.id.equals(a1)))
+        .getSingle();
+    await service.deleteAttachment(a1Row);
+    expect((await store.record('attachment', a1))!.deleted, isTrue);
+    expect(await service.watchAttachments(id).first, hasLength(1));
+
+    await service.deleteTask(await taskRow(id));
+    expect((await store.record('attachment', a2))!.deleted, isTrue);
+    expect(await service.watchAttachments(id).first, isEmpty);
+  });
+
+  test('完成重复任务不克隆附件', () async {
+    await service.seedDefaultList();
+    final id = await service.addTask(
+        listId: TodoService.defaultListId, title: '晨跑');
+    await service.setDue(await taskRow(id), ms(2026, 1, 1));
+    await service.setRepeat(await taskRow(id), const RepeatRule(type: 'daily'));
+    await service.addAttachment(
+        taskId: id, name: 'x', bytes: Uint8List.fromList([1]));
+
+    await service.toggleComplete(await taskRow(id));
+
+    final rows = await service
+        .watchTasks('list', listId: TodoService.defaultListId)
+        .first;
+    final next = rows.firstWhere((r) => r.id != id);
+    expect(await service.watchAttachments(next.id).first, isEmpty);
+    expect(await service.watchAttachments(id).first, hasLength(1));
   });
 }

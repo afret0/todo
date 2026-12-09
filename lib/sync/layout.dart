@@ -29,6 +29,9 @@ class SyncHead {
 
 class SyncLayout {
   static const String devicesRoot = 'devices';
+  static const String blobsRoot = 'blobs';
+
+  static String blobKey(String hash) => '$blobsRoot/$hash';
 
   static String headKey(String deviceId) => '$devicesRoot/$deviceId/head.json';
 

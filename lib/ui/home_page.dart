@@ -99,7 +99,10 @@ class _HomePageState extends State<HomePage> {
 
   void _openDetail(String taskId) {
     Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => TaskDetailPage(service: service, taskId: taskId)));
+        builder: (_) => TaskDetailPage(
+            service: service,
+            controller: widget.controller,
+            taskId: taskId)));
   }
 
   Future<void> _addTask() async {

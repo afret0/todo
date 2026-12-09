@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -77,5 +78,57 @@ void main() {
     expect(method, 'PROPFIND');
     expect(depth, '1');
     expect(ids, ['dev-a', 'dev-b']);
+  });
+
+  test('blob 二进制 PUT/GET 往返, exists 用 PROPFIND Depth0', () async {
+    final bytes = Uint8List.fromList([0, 1, 2, 250, 255]);
+    Uint8List? putBody;
+    String? depth;
+    final backend = backendWith(MockClient((req) async {
+      if (req.method == 'PUT') {
+        putBody = Uint8List.fromList(req.bodyBytes);
+        return http.Response('', 201);
+      }
+      if (req.method == 'GET') {
+        return http.Response.bytes(bytes, 200);
+      }
+      if (req.method == 'PROPFIND') {
+        depth = req.headers['Depth'];
+        if (req.url.path.endsWith('missing')) {
+          return http.Response('', 404);
+        }
+        return http.Response.bytes(utf8.encode('<d:multistatus xmlns:d="DAV:"/>'), 207);
+      }
+      return http.Response('', 500);
+    }));
+
+    await backend.putBytes('blobs/h1', bytes);
+    expect(putBody, bytes);
+    expect(await backend.getBytes('blobs/h1'), bytes);
+    expect(await backend.exists('blobs/h1'), isTrue);
+    expect(depth, '0');
+    expect(await backend.exists('blobs/missing'), isFalse);
+  });
+
+  test('listBlobs 只列举 blobs/ 一层文件, 过滤目录与自身', () async {
+    const body = '<?xml version="1.0" encoding="utf-8"?>'
+        '<d:multistatus xmlns:d="DAV:">'
+        '<d:response><d:href>/dav/todo/blobs/</d:href>'
+        '<d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>'
+        '<d:response><d:href>/dav/todo/blobs/h1</d:href>'
+        '<d:propstat><d:prop><d:resourcetype/></d:prop></d:propstat></d:response>'
+        '<d:response><d:href>/dav/todo/blobs/h2</d:href>'
+        '<d:propstat><d:prop><d:resourcetype/></d:prop></d:propstat></d:response>'
+        '<d:response><d:href>/dav/todo/blobs/sub/</d:href>'
+        '<d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>'
+        '</d:multistatus>';
+    String? path;
+    final backend = backendWith(MockClient((req) async {
+      path = req.url.path;
+      return http.Response.bytes(utf8.encode(body), 207);
+    }));
+
+    expect(await backend.listBlobs(), ['h1', 'h2']);
+    expect(path, '/dav/todo/blobs/');
   });
 }

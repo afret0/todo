@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo/data/db.dart';
@@ -148,5 +150,28 @@ void main() {
     await engineA.push();
     await engineB.syncNow();
     expect((await store2.record('task', 't1'))!.deleted, isTrue);
+  });
+
+  test('blob 缓存读写, clearRecords 不清 blob', () async {
+    final bytes = Uint8List.fromList([1, 2, 3]);
+    await store.putBlob('h1', bytes);
+    expect(await store.blobBytes('h1'), bytes);
+    expect(await store.blobBytes('missing'), isNull);
+    await store.clearRecords();
+    expect(await store.blobBytes('h1'), bytes);
+  });
+
+  test('v1 旧库迁移出 blob_cache 且数据保留', () async {
+    final legacy = AppDb(NativeDatabase.memory(setup: (raw) {
+      raw.execute('CREATE TABLE sync_meta ("key" TEXT NOT NULL, '
+          'value TEXT NOT NULL, PRIMARY KEY ("key"))');
+      raw.execute("INSERT INTO sync_meta VALUES ('k', 'v')");
+      raw.execute('PRAGMA user_version = 1');
+    }));
+    final legacyStore = DriftSyncStore(legacy);
+    expect(await legacyStore.meta('k'), 'v');
+    await legacyStore.putBlob('h2', Uint8List.fromList([9]));
+    expect(await legacyStore.blobBytes('h2'), Uint8List.fromList([9]));
+    await legacy.close();
   });
 }

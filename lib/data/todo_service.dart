@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
@@ -85,6 +86,7 @@ class TodoService {
 
   static const String defaultListId = 'default';
   static const int sortGap = 1024;
+  static const int maxAttachmentBytes = 25 * 1024 * 1024;
 
   int get _now => DateTime.now().millisecondsSinceEpoch;
 
@@ -167,6 +169,19 @@ class TodoService {
         ..where((s) => s.taskId.equals(taskId) & s.deleted.equals(false))
         ..orderBy([(s) => OrderingTerm.asc(s.sortKey)]))
       .watch();
+
+  Stream<List<AttachmentRow>> watchAttachments(String taskId) =>
+      (db.select(db.attachment)
+            ..where((a) => a.taskId.equals(taskId) & a.deleted.equals(false))
+            ..orderBy([(a) => OrderingTerm.asc(a.createdAt)]))
+          .watch();
+
+  Stream<Set<String>> watchCachedBlobHashes() => db
+      .customSelect('SELECT hash FROM blob_cache',
+          readsFrom: {db.blobCache})
+      .watch()
+      .map((rows) =>
+          rows.map((r) => r.data['hash'] as String).toSet());
 
   Map<String, Object?> _taskPayload(TaskRow r) => {
         'listId': r.listId,
@@ -366,20 +381,7 @@ class TodoService {
           ..where((a) => a.taskId.equals(row.id) & a.deleted.equals(false)))
         .get();
     for (final a in atts) {
-      await store.upsert(SyncRecord(
-        table: 'attachment',
-        id: a.id,
-        deleted: true,
-        updatedAt: _now,
-        deviceId: deviceId,
-        payload: {
-          'taskId': a.taskId,
-          'name': a.name,
-          'size': a.size,
-          'blobHash': a.blobHash,
-          'createdAt': a.createdAt,
-        },
-      ));
+      await _putAttachment(a, deleted: true);
     }
     logInfo('done, 删除任务, task: ${row.id}, steps: ${steps.length}, attachments: ${atts.length}');
     onChanged();
@@ -417,6 +419,62 @@ class TodoService {
       _putStep(row, changes: {'title': title});
 
   Future<void> deleteStep(StepRow row) => _putStep(row, deleted: true);
+
+  Map<String, Object?> _attachmentPayload(AttachmentRow r) => {
+        'taskId': r.taskId,
+        'name': r.name,
+        'size': r.size,
+        'blobHash': r.blobHash,
+        'createdAt': r.createdAt,
+      };
+
+  Future<void> _putAttachment(AttachmentRow row, {bool deleted = false}) async {
+    await store.upsert(SyncRecord(
+      table: 'attachment',
+      id: row.id,
+      deleted: deleted,
+      updatedAt: _now,
+      deviceId: deviceId,
+      payload: _attachmentPayload(row),
+    ));
+    onChanged();
+  }
+
+  Future<String> addAttachment({
+    required String taskId,
+    required String name,
+    required Uint8List bytes,
+  }) async {
+    if (bytes.length > maxAttachmentBytes) {
+      logInfo('skip, 附件超过单文件上限, name: $name, '
+          'size: ${bytes.length}, max: $maxAttachmentBytes');
+      throw ArgumentError('attachment too large: ${bytes.length}');
+    }
+    final hash = sha256.convert(bytes).toString();
+    await store.putBlob(hash, bytes);
+    final id = const Uuid().v4();
+    await store.upsert(SyncRecord(
+      table: 'attachment',
+      id: id,
+      deleted: false,
+      updatedAt: _now,
+      deviceId: deviceId,
+      payload: {
+        'taskId': taskId,
+        'name': name,
+        'size': bytes.length,
+        'blobHash': hash,
+        'createdAt': _now,
+      },
+    ));
+    onChanged();
+    return id;
+  }
+
+  Future<void> deleteAttachment(AttachmentRow row) async {
+    await _putAttachment(row, deleted: true);
+    logInfo('done, 删除附件, attachment: ${row.id}, task: ${row.taskId}');
+  }
 
   Future<String> addList(String title, {String? groupId}) async {
     final id = const Uuid().v4();

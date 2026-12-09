@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'record.dart';
 
 abstract class SyncStore {
@@ -19,4 +21,8 @@ abstract class SyncStore {
   Future<String?> meta(String key);
 
   Future<void> setMeta(String key, String value);
+
+  Future<Uint8List?> blobBytes(String hash);
+
+  Future<void> putBlob(String hash, Uint8List bytes);
 }

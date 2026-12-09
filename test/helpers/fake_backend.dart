@@ -1,7 +1,10 @@
+import 'dart:typed_data';
+
 import 'package:todo/sync/backend.dart';
 
 class FakeBackend implements SyncBackend {
   final Map<String, String> objects = {};
+  final Map<String, Uint8List> blobs = {};
   final List<String> ops = [];
   final Set<String> hidden = {};
   void Function(String key)? onGet;
@@ -29,6 +32,7 @@ class FakeBackend implements SyncBackend {
   Future<void> delete(String key) async {
     ops.add('DELETE $key');
     objects.remove(key);
+    blobs.remove(key);
   }
 
   @override
@@ -47,5 +51,33 @@ class FakeBackend implements SyncBackend {
   @override
   Future<void> ensureDeviceDir(String deviceId) async {
     ops.add('MKDIR $deviceId');
+  }
+
+  @override
+  Future<bool> exists(String key) async {
+    ops.add('EXISTS $key');
+    return blobs.containsKey(key) || objects.containsKey(key);
+  }
+
+  @override
+  Future<Uint8List?> getBytes(String key) async {
+    ops.add('GETB $key');
+    return blobs[key];
+  }
+
+  @override
+  Future<void> putBytes(String key, Uint8List bytes) async {
+    ops.add('PUTB $key');
+    blobs[key] = bytes;
+  }
+
+  @override
+  Future<List<String>> listBlobs() async {
+    ops.add('LIST blobs');
+    return blobs.keys
+        .where((k) => k.startsWith('blobs/'))
+        .map((k) => k.substring('blobs/'.length))
+        .toList()
+      ..sort();
   }
 }

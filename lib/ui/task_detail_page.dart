@@ -3,17 +3,30 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/app_log.dart';
+import '../core/file_actions.dart';
 import '../data/db.dart';
 import '../data/todo_service.dart';
+import '../state/sync_controller.dart';
 import 'format.dart';
 import 'theme.dart';
 
 class TaskDetailPage extends StatefulWidget {
   const TaskDetailPage(
-      {super.key, required this.service, required this.taskId});
+      {super.key,
+      required this.service,
+      required this.controller,
+      required this.taskId,
+      this.pickFiles,
+      this.openFile,
+      this.saveFileAs});
 
   final TodoService service;
+  final SyncController controller;
   final String taskId;
+  final PickAttachmentsFn? pickFiles;
+  final OpenAttachmentFn? openFile;
+  final SaveAttachmentAsFn? saveFileAs;
 
   @override
   State<TaskDetailPage> createState() => _TaskDetailPageState();
@@ -32,6 +45,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   Timer? _notesDebounce;
   DateTime? _titleFirstDirty;
   DateTime? _notesFirstDirty;
+  final Set<String> _busyBlobs = {};
 
   TodoService get service => widget.service;
 
@@ -313,6 +327,213 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     }
   }
 
+  void _snack(String msg) {
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg), duration: const Duration(seconds: 2)));
+  }
+
+  Future<void> _addAttachments() async {
+    final row = _row;
+    if (row == null) {
+      return;
+    }
+    final List<PickedAttachment> picked;
+    try {
+      picked = await (widget.pickFiles ?? pickAttachments)();
+    } catch (err) {
+      logError('fail, 选择附件失败, err: $err');
+      _snack('选择文件失败');
+      return;
+    }
+    if (!mounted || picked.isEmpty) {
+      return;
+    }
+    for (final f in picked) {
+      try {
+        await service.addAttachment(
+            taskId: row.id, name: f.name, bytes: f.bytes);
+      } on ArgumentError {
+        _snack('「${f.name}」超过 25MB 上限');
+      } catch (err) {
+        logError('fail, 添加附件失败, name: ${f.name}, err: $err');
+        _snack('添加附件失败');
+      }
+    }
+  }
+
+  Future<Uint8List?> _ensureBytes(AttachmentRow a) async {
+    setState(() => _busyBlobs.add(a.blobHash));
+    try {
+      return await widget.controller.ensureBlob(a.blobHash);
+    } catch (err) {
+      if (widget.controller.configured) {
+        logError('fail, 附件下载失败, attachment: ${a.id}, err: $err');
+        _snack('附件下载失败');
+      } else {
+        _snack('未配置同步，无法下载该附件');
+      }
+      return null;
+    } finally {
+      if (mounted) {
+        setState(() => _busyBlobs.remove(a.blobHash));
+      }
+    }
+  }
+
+  Future<void> _openAttachment(AttachmentRow a) async {
+    if (_busyBlobs.contains(a.blobHash)) {
+      return;
+    }
+    final bytes = await _ensureBytes(a);
+    if (bytes == null || !mounted) {
+      return;
+    }
+    try {
+      await (widget.openFile ?? openAttachment)(bytes, a.name, a.blobHash);
+    } catch (err) {
+      logError('fail, 打开附件失败, name: ${a.name}, err: $err');
+      _snack('打开附件失败');
+    }
+  }
+
+  Future<void> _saveAttachmentAs(AttachmentRow a) async {
+    if (_busyBlobs.contains(a.blobHash)) {
+      return;
+    }
+    final bytes = await _ensureBytes(a);
+    if (bytes == null || !mounted) {
+      return;
+    }
+    try {
+      final saved = await (widget.saveFileAs ?? saveAttachmentAs)(bytes, a.name);
+      if (saved == true) {
+        _snack('已保存');
+      }
+    } catch (err) {
+      logError('fail, 附件另存为失败, name: ${a.name}, err: $err');
+      _snack('保存失败');
+    }
+  }
+
+  Future<void> _deleteAttachment(AttachmentRow a) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        content: Text('删除附件「${a.name}」？'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消')),
+          FilledButton(
+              style: FilledButton.styleFrom(
+                  backgroundColor: Theme.of(ctx).colorScheme.error),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('删除')),
+        ],
+      ),
+    );
+    if (ok ?? false) {
+      await service.deleteAttachment(a);
+    }
+  }
+
+  Future<void> _attachmentMenu(AttachmentRow a, Offset pos) async {
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy),
+      items: [
+        const PopupMenuItem(value: 'open', child: Text('打开')),
+        const PopupMenuItem(value: 'save', child: Text('另存为')),
+        PopupMenuItem(
+            value: 'delete',
+            child: Text('删除',
+                style: TextStyle(color: Theme.of(context).colorScheme.error))),
+      ],
+    );
+    if (!mounted || action == null) {
+      return;
+    }
+    switch (action) {
+      case 'open':
+        await _openAttachment(a);
+      case 'save':
+        await _saveAttachmentAs(a);
+      case 'delete':
+        await _deleteAttachment(a);
+    }
+  }
+
+  IconData _fileIcon(String name) {
+    final ext = name.split('.').last.toLowerCase();
+    return switch (ext) {
+      'png' || 'jpg' || 'jpeg' || 'gif' || 'webp' || 'bmp' || 'heic' =>
+        Icons.image_outlined,
+      'mp4' || 'mov' || 'avi' || 'mkv' => Icons.movie_outlined,
+      'mp3' || 'wav' || 'm4a' || 'flac' => Icons.audio_file_outlined,
+      'pdf' => Icons.picture_as_pdf_outlined,
+      'zip' || 'rar' || '7z' || 'tar' || 'gz' => Icons.folder_zip_outlined,
+      'txt' || 'md' => Icons.description_outlined,
+      _ => Icons.insert_drive_file_outlined,
+    };
+  }
+
+  Widget _attachmentTile(AttachmentRow a, bool cached) {
+    final scheme = Theme.of(context).colorScheme;
+    final busy = _busyBlobs.contains(a.blobHash);
+    return Padding(
+      key: ValueKey('attachment-${a.id}'),
+      padding: const EdgeInsets.symmetric(
+          horizontal: TSpacing.lg, vertical: TSpacing.xs / 2),
+      child: GestureDetector(
+        onSecondaryTapDown: (d) => _attachmentMenu(a, d.globalPosition),
+        onLongPressStart: (d) => _attachmentMenu(a, d.globalPosition),
+        child: Material(
+          color: scheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(TRadius.md),
+          child: InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
+            borderRadius: BorderRadius.circular(TRadius.md),
+            onTap: () => _openAttachment(a),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: TSpacing.lg, vertical: TSpacing.sm),
+              child: Row(children: [
+                Icon(_fileIcon(a.name),
+                    size: 20, color: scheme.onSurfaceVariant),
+                const SizedBox(width: TSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(a.name,
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                      Text(fmtBytes(a.size),
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(color: scheme.onSurfaceVariant)),
+                    ],
+                  ),
+                ),
+                if (busy)
+                  const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                else if (!cached)
+                  Icon(Icons.cloud_download_outlined,
+                      size: 18, color: scheme.onSurfaceVariant),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _actionRow(
       {required IconData icon,
       required String label,
@@ -498,6 +719,30 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                           onTap: _pickList,
                         );
                       },
+                    ),
+                    StreamBuilder<List<AttachmentRow>>(
+                      stream: service.watchAttachments(row.id),
+                      builder: (context, snap) {
+                        final atts = snap.data ?? const [];
+                        if (atts.isEmpty) {
+                          return const SizedBox.shrink();
+                        }
+                        return StreamBuilder<Set<String>>(
+                          stream: service.watchCachedBlobHashes(),
+                          builder: (context, cachedSnap) {
+                            final cached = cachedSnap.data ?? const <String>{};
+                            return Column(children: [
+                              for (final a in atts)
+                                _attachmentTile(a, cached.contains(a.blobHash)),
+                            ]);
+                          },
+                        );
+                      },
+                    ),
+                    _actionRow(
+                      icon: Icons.attach_file,
+                      label: '添加附件',
+                      onTap: _addAttachments,
                     ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(

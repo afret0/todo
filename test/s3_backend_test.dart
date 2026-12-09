@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -89,5 +91,68 @@ void main() {
 
     expect(await backend.get('devices/x/head.json'), isNull);
     await backend.delete('devices/x/seg-000000000001.jsonl');
+  });
+
+  test('blob 二进制 PUT/GET 与 HEAD exists', () async {
+    final bytes = Uint8List.fromList([0, 9, 255]);
+    Uint8List? putBody;
+    final methods = <String>[];
+    final backend = S3Backend(
+      endpoint: Uri.parse('https://s3.example.com'),
+      bucket: 'bkt',
+      region: 'us-east-1',
+      accessKey: 'ak',
+      secretKey: 'sk',
+      clock: () => DateTime.utc(2026, 12, 9),
+      client: MockClient((req) async {
+        methods.add(req.method);
+        if (req.method == 'PUT') {
+          putBody = Uint8List.fromList(req.bodyBytes);
+          return http.Response('', 200);
+        }
+        if (req.method == 'GET') {
+          return http.Response.bytes(bytes, 200);
+        }
+        if (req.url.path.endsWith('missing')) {
+          return http.Response('', 404);
+        }
+        return http.Response('', 200);
+      }),
+    );
+
+    await backend.putBytes('blobs/h1', bytes);
+    expect(putBody, bytes);
+    expect(await backend.getBytes('blobs/h1'), bytes);
+    expect(await backend.exists('blobs/h1'), isTrue);
+    expect(await backend.exists('blobs/missing'), isFalse);
+    expect(methods, contains('HEAD'));
+  });
+
+  test('listBlobs 按前缀列举 Contents 键并去掉前缀', () async {
+    late Uri url;
+    final backend = S3Backend(
+      endpoint: Uri.parse('https://s3.example.com'),
+      bucket: 'bkt',
+      region: 'us-east-1',
+      accessKey: 'ak',
+      secretKey: 'sk',
+      prefix: 'todo/',
+      clock: () => DateTime.utc(2026, 12, 9),
+      client: MockClient((req) async {
+        url = req.url;
+        return http.Response(
+            '<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">'
+            '<IsTruncated>false</IsTruncated>'
+            '<Contents><Key>todo/blobs/h1</Key></Contents>'
+            '<Contents><Key>todo/blobs/h2</Key></Contents>'
+            '<CommonPrefixes><Prefix>todo/blobs/sub/</Prefix></CommonPrefixes>'
+            '</ListBucketResult>',
+            200);
+      }),
+    );
+
+    expect(await backend.listBlobs(), ['h1', 'h2']);
+    expect(url.queryParameters['prefix'], 'todo/blobs/');
+    expect(url.queryParameters['delimiter'], '/');
   });
 }

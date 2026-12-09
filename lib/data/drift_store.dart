@@ -203,6 +203,21 @@ class DriftSyncStore implements SyncStore {
         .insertOnConflictUpdate(SyncMetaCompanion.insert(key: key, value: value));
   }
 
+  @override
+  Future<Uint8List?> blobBytes(String hash) async {
+    final rows = await (db.select(db.blobCache)
+          ..where((t) => t.hash.equals(hash)))
+        .get();
+    return rows.firstOrNull?.bytes;
+  }
+
+  @override
+  Future<void> putBlob(String hash, Uint8List bytes) {
+    return db
+        .into(db.blobCache)
+        .insertOnConflictUpdate(BlobCacheCompanion.insert(hash: hash, bytes: bytes));
+  }
+
   SyncRecord _fromRow(String sqlTable, Map<String, Object?> d) {
     final payload = switch (sqlTable) {
       'list_group' => {

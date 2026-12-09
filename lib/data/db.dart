@@ -100,6 +100,18 @@ class Attachment extends Table {
   String get tableName => 'attachment';
 }
 
+@DataClassName('BlobCacheEntry')
+class BlobCache extends Table {
+  TextColumn get hash => text()();
+  BlobColumn get bytes => blob()();
+
+  @override
+  Set<Column> get primaryKey => {hash};
+
+  @override
+  String get tableName => 'blob_cache';
+}
+
 @DataClassName('SyncMetaEntry')
 class SyncMeta extends Table {
   TextColumn get key => text()();
@@ -124,11 +136,28 @@ class DeviceWatermark extends Table {
   String get tableName => 'device_watermark';
 }
 
-@DriftDatabase(
-    tables: [ListGroup, TaskList, Task, Step, Attachment, SyncMeta, DeviceWatermark])
+@DriftDatabase(tables: [
+  ListGroup,
+  TaskList,
+  Task,
+  Step,
+  Attachment,
+  BlobCache,
+  SyncMeta,
+  DeviceWatermark
+])
 class AppDb extends _$AppDb {
   AppDb(super.e);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            await m.createTable(blobCache);
+          }
+        },
+      );
 }

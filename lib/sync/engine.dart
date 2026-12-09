@@ -62,6 +62,7 @@ class SyncEngine {
       }
       head ??= await _remoteHead(deviceId) ?? const SyncHead(latestSeq: 0);
       final seq = head.latestSeq + 1;
+      await _uploadBlobs(batch);
       await backend.ensureDeviceDir(deviceId);
       await backend.put(
           SyncLayout.segmentKey(deviceId, seq), SyncLayout.encodeSegment(batch));
@@ -81,6 +82,30 @@ class SyncEngine {
       }
     }
     return total;
+  }
+
+  Future<void> _uploadBlobs(List<SyncRecord> batch) async {
+    final hashes = <String>{};
+    for (final r in batch) {
+      if (r.table == 'attachment' && !r.deleted) {
+        final hash = r.payload['blobHash'];
+        if (hash is String && hash.isNotEmpty) {
+          hashes.add(hash);
+        }
+      }
+    }
+    for (final hash in hashes) {
+      final key = SyncLayout.blobKey(hash);
+      if (await backend.exists(key)) {
+        continue;
+      }
+      final bytes = await store.blobBytes(hash);
+      if (bytes == null) {
+        throw SyncBackendException('blob missing locally, hash: $hash');
+      }
+      await backend.putBytes(key, bytes);
+      logInfo('done, 附件 blob 已上传, hash: $hash, size: ${bytes.length}');
+    }
   }
 
   Future<void> _pull(SyncReport report) async {
@@ -143,14 +168,24 @@ class SyncEngine {
       pendingMs = batch.last.updatedAt;
       pendingId = batch.last.id;
     }
-    await store.clearRecords();
-    var rebuilt = 0;
     final remoteIds = await backend.listDeviceIds();
+    final heads = <String, SyncHead>{};
     for (final id in remoteIds) {
       final head = await _remoteHead(id);
-      if (head == null) {
-        continue;
+      if (head != null) {
+        heads[id] = head;
       }
+    }
+    if (heads.isEmpty) {
+      logInfo('skip, 远端无任何设备 head, 不重建以保护本地数据, '
+          'trigger: $trigger, remoteIds: ${remoteIds.length}');
+      return;
+    }
+    await store.clearRecords();
+    var rebuilt = 0;
+    for (final entry in heads.entries) {
+      final id = entry.key;
+      final head = entry.value;
       if (head.baselineSeq > 0) {
         final base =
             await backend.get(SyncLayout.baselineKey(id, head.baselineSeq));
@@ -181,30 +216,96 @@ class SyncEngine {
       return false;
     }
     final head = await _remoteHead(deviceId);
-    if (head == null || head.latestSeq <= head.baselineSeq) {
-      await store.setMeta('lastCompactAt', '$now');
-      return false;
-    }
-    final cutoff = now - retentionDays * dayMs;
-    final all = await store.allRecords();
-    final snapshot = all
-        .where((r) =>
-            r.deviceId == deviceId && (!r.deleted || r.updatedAt >= cutoff))
-        .toList();
-    final seq = head.latestSeq;
-    await backend.put(SyncLayout.baselineKey(deviceId, seq),
-        SyncLayout.encodeBaseline(snapshot, now));
-    await backend.put(
-        SyncLayout.headKey(deviceId),
-        SyncLayout.encodeHead(
-            SyncHead(latestSeq: seq, baselineSeq: seq, compactAt: now)));
-    for (var s = head.baselineSeq + 1; s <= seq; s++) {
-      await backend.delete(SyncLayout.segmentKey(deviceId, s));
+    var compacted = false;
+    if (head != null && head.latestSeq > head.baselineSeq) {
+      final cutoff = now - retentionDays * dayMs;
+      final all = await store.allRecords();
+      final snapshot = all
+          .where((r) =>
+              r.deviceId == deviceId && (!r.deleted || r.updatedAt >= cutoff))
+          .toList();
+      final seq = head.latestSeq;
+      await backend.put(SyncLayout.baselineKey(deviceId, seq),
+          SyncLayout.encodeBaseline(snapshot, now));
+      await backend.put(
+          SyncLayout.headKey(deviceId),
+          SyncLayout.encodeHead(
+              SyncHead(latestSeq: seq, baselineSeq: seq, compactAt: now)));
+      for (var s = head.baselineSeq + 1; s <= seq; s++) {
+        await backend.delete(SyncLayout.segmentKey(deviceId, s));
+      }
+      compacted = true;
+      logInfo('done, 压实完成, snapshot: ${snapshot.length}, '
+          'prunedSegs: ${seq - head.baselineSeq}, retentionDays: $retentionDays, cutoff: $cutoff');
     }
     await store.setMeta('lastCompactAt', '$now');
-    logInfo('done, 压实完成, snapshot: ${snapshot.length}, '
-        'prunedSegs: ${seq - head.baselineSeq}, retentionDays: $retentionDays, cutoff: $cutoff');
-    return true;
+    try {
+      await _collectBlobs(now);
+    } catch (err) {
+      logError('fail, blob 清理失败, err: $err');
+    }
+    return compacted;
+  }
+
+  Future<void> _collectBlobs(int now) async {
+    final blobs = await backend.listBlobs();
+    if (blobs.isEmpty) {
+      return;
+    }
+    final cutoff = now - retentionDays * dayMs;
+    final live = <String>{};
+    final latestRef = <String, int>{};
+    for (final r in await store.allRecords()) {
+      if (r.table != 'attachment') {
+        continue;
+      }
+      final hash = r.payload['blobHash'];
+      if (hash is! String || hash.isEmpty) {
+        continue;
+      }
+      if (!r.deleted) {
+        live.add(hash);
+      }
+      if (r.updatedAt > (latestRef[hash] ?? 0)) {
+        latestRef[hash] = r.updatedAt;
+      }
+    }
+    var deleted = 0;
+    var grace = 0;
+    for (final hash in blobs) {
+      final metaKey = 'blobOrphan:$hash';
+      if (live.contains(hash)) {
+        if ((await store.meta(metaKey) ?? '').isNotEmpty) {
+          await store.setMeta(metaKey, '');
+        }
+        continue;
+      }
+      final ref = latestRef[hash];
+      if (ref != null) {
+        if (ref >= cutoff) {
+          grace++;
+          continue;
+        }
+      } else {
+        final firstSeen = int.tryParse(await store.meta(metaKey) ?? '');
+        if (firstSeen == null) {
+          await store.setMeta(metaKey, '$now');
+          grace++;
+          continue;
+        }
+        if (firstSeen >= cutoff) {
+          grace++;
+          continue;
+        }
+      }
+      await backend.delete(SyncLayout.blobKey(hash));
+      await store.setMeta(metaKey, '');
+      deleted++;
+    }
+    if (deleted > 0 || grace > 0) {
+      logInfo('done, blob 清理, deleted: $deleted, grace: $grace, '
+          'retentionDays: $retentionDays');
+    }
   }
 
   Future<int> _apply(List<SyncRecord> records) async {

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
@@ -44,6 +45,12 @@ class WebDavBackend implements SyncBackend {
 
   @override
   Future<String?> get(String key) async {
+    final bytes = await getBytes(key);
+    return bytes == null ? null : utf8.decode(bytes);
+  }
+
+  @override
+  Future<Uint8List?> getBytes(String key) async {
     final res = await _send('GET', _url(key));
     if (res.statusCode == 404) {
       return null;
@@ -51,16 +58,20 @@ class WebDavBackend implements SyncBackend {
     if (res.statusCode != 200) {
       throw SyncBackendException('webdav get $key', statusCode: res.statusCode);
     }
-    return utf8.decode(res.bodyBytes);
+    return res.bodyBytes;
   }
 
   @override
-  Future<void> put(String key, String body) async {
+  Future<void> put(String key, String body) =>
+      putBytes(key, Uint8List.fromList(utf8.encode(body)));
+
+  @override
+  Future<void> putBytes(String key, Uint8List bytes) async {
     var res = await _send(
       'PUT',
       _url(key),
       extraHeaders: {'Content-Type': 'application/octet-stream'},
-      body: utf8.encode(body),
+      body: bytes,
     );
     if (res.statusCode == 409) {
       await _ensureCollections(key);
@@ -68,12 +79,33 @@ class WebDavBackend implements SyncBackend {
         'PUT',
         _url(key),
         extraHeaders: {'Content-Type': 'application/octet-stream'},
-        body: utf8.encode(body),
+        body: bytes,
       );
     }
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw SyncBackendException('webdav put $key', statusCode: res.statusCode);
     }
+  }
+
+  @override
+  Future<bool> exists(String key) async {
+    final res = await _send(
+      'PROPFIND',
+      _url(key),
+      extraHeaders: {'Depth': '0', 'Content-Type': 'application/xml; charset=utf-8'},
+      body: utf8.encode(
+        '<?xml version="1.0"?>'
+        '<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>',
+      ),
+    );
+    if (res.statusCode == 404) {
+      return false;
+    }
+    if (res.statusCode != 207) {
+      throw SyncBackendException('webdav exists $key',
+          statusCode: res.statusCode);
+    }
+    return true;
   }
 
   Future<void> _mkcol(String key) async {
@@ -109,8 +141,16 @@ class WebDavBackend implements SyncBackend {
   }
 
   @override
-  Future<List<String>> listDeviceIds() async {
-    final dirUrl = _url('${SyncLayout.devicesRoot}/');
+  Future<List<String>> listDeviceIds() =>
+      _propfindChildren('${SyncLayout.devicesRoot}/', collections: true);
+
+  @override
+  Future<List<String>> listBlobs() =>
+      _propfindChildren('${SyncLayout.blobsRoot}/', collections: false);
+
+  Future<List<String>> _propfindChildren(String dirKey,
+      {required bool collections}) async {
+    final dirUrl = _url(dirKey);
     final res = await _send(
       'PROPFIND',
       dirUrl,
@@ -124,12 +164,12 @@ class WebDavBackend implements SyncBackend {
       return [];
     }
     if (res.statusCode != 207) {
-      throw SyncBackendException('webdav propfind devices',
+      throw SyncBackendException('webdav propfind $dirKey',
           statusCode: res.statusCode);
     }
     final doc = XmlDocument.parse(utf8.decode(res.bodyBytes));
     final dirPath = dirUrl.path.replaceAll(RegExp(r'/+$'), '');
-    final ids = <String>[];
+    final names = <String>[];
     for (final response
         in doc.findAllElements('response', namespaceUri: '*')) {
       final href = response.getElement('href', namespaceUri: '*')?.innerText;
@@ -144,11 +184,11 @@ class WebDavBackend implements SyncBackend {
       final isCollection = response
           .findAllElements('collection', namespaceUri: '*')
           .isNotEmpty;
-      if (!isCollection) {
+      if (isCollection != collections) {
         continue;
       }
-      ids.add(path.split('/').last);
+      names.add(path.split('/').last);
     }
-    return ids;
+    return names;
   }
 }
