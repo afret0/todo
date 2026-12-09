@@ -6,6 +6,7 @@ import '../data/db.dart';
 import '../data/todo_service.dart';
 import '../state/app_state.dart';
 import '../state/sync_controller.dart';
+import '../update/update_flow.dart';
 import 'brand_mark.dart';
 import 'format.dart';
 import 'settings_page.dart';
@@ -51,6 +52,11 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     _seenSyncAt = widget.controller.lastSyncAt;
     widget.controller.addListener(_syncListener);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        checkUpdateSilently(widget.controller.store, context);
+      }
+    });
   }
 
   @override

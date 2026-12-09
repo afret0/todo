@@ -5,6 +5,7 @@ import '../data/bg_theme.dart';
 import '../state/app_state.dart';
 import '../state/sync_config.dart';
 import '../state/sync_controller.dart';
+import '../update/update_flow.dart';
 import 'brand_mark.dart';
 import 'shell_background.dart';
 import 'theme.dart';
@@ -473,6 +474,23 @@ class _SettingsPageState extends State<SettingsPage> {
               style: TextStyle(color: scheme.onSurfaceVariant)),
         ]),
       ]),
+      const SizedBox(height: TSpacing.md),
+      InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
+        onTap: () => checkUpdateManually(context, widget.controller.store),
+        borderRadius: BorderRadius.circular(TRadius.md),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+              horizontal: TSpacing.sm, vertical: TSpacing.sm),
+          child: Row(children: [
+            Icon(Icons.system_update_outlined,
+                size: 20, color: scheme.onSurfaceVariant),
+            const SizedBox(width: TSpacing.md),
+            const Expanded(child: Text('检查更新')),
+            Icon(Icons.chevron_right, size: 18, color: scheme.onSurfaceVariant),
+          ]),
+        ),
+      ),
     ]);
   }
 
