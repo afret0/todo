@@ -25,9 +25,10 @@ def rounded(im, radius):
     return out
 
 
-def mac_master(src):
+def mac_master(src, shaped):
     art = src.resize((MAC_GRID, MAC_GRID), Image.NEAREST)
-    art = rounded(art, MAC_RADIUS)
+    if not shaped:
+        art = rounded(art, MAC_RADIUS)
     master = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
     master.paste(art, (100, 100), art)
     return master
@@ -46,11 +47,14 @@ def main():
     src_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "assets", "logo_source.png")
     src = Image.open(src_path).convert("RGBA")
     src.putalpha(src.getchannel("A").point(lambda v: 255 if v > 0 else 0))
+    shaped = src.getpixel((0, 0))[3] == 0
 
-    logo = rounded(src.resize((LOGO_SIZE, LOGO_SIZE), Image.NEAREST), LOGO_RADIUS)
+    logo = src.resize((LOGO_SIZE, LOGO_SIZE), Image.NEAREST)
+    if not shaped:
+        logo = rounded(logo, LOGO_RADIUS)
     logo.save(os.path.join(ROOT, "assets", "logo.png"))
 
-    master = mac_master(src)
+    master = mac_master(src, shaped)
     for s in MAC_SIZES:
         master.resize((s, s), Image.NEAREST).save(
             os.path.join(ROOT, "macos", "Runner", "Assets.xcassets", "AppIcon.appiconset", f"app_icon_{s}.png"))
