@@ -2,17 +2,489 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../data/db.dart';
+import '../data/todo_service.dart';
 import '../state/sync_controller.dart';
+import 'format.dart';
 import 'settings_page.dart';
+import 'task_detail_page.dart';
+import 'theme.dart';
 
-class HomePage extends StatelessWidget {
-  const HomePage({super.key, required this.controller});
+class HomePage extends StatefulWidget {
+  const HomePage(
+      {super.key, required this.controller, required this.service});
 
   final SyncController controller;
+  final TodoService service;
 
-  void _openSettings(BuildContext context) {
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  static const _smartViews = [
+    ('myDay', '我的一天', Icons.wb_sunny_outlined),
+    ('important', '重要', Icons.star_outline),
+    ('planned', '计划内', Icons.calendar_today_outlined),
+    ('all', '任务', Icons.home_outlined),
+  ];
+
+  String _view = 'myDay';
+  String? _listId;
+  bool _showCompleted = false;
+  final _addController = TextEditingController();
+  final _addFocus = FocusNode();
+  String? _seenError;
+  int? _seenSyncAt;
+
+  TodoService get service => widget.service;
+
+  @override
+  void initState() {
+    super.initState();
+    _seenSyncAt = widget.controller.lastSyncAt;
+    widget.controller.addListener(_syncListener);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_syncListener);
+    _addController.dispose();
+    _addFocus.dispose();
+    super.dispose();
+  }
+
+  void _syncListener() {
+    final c = widget.controller;
+    if (c.syncing) {
+      return;
+    }
+    if (c.lastError != null && c.lastError != _seenError) {
+      _seenError = c.lastError;
+      _snack('同步失败：${c.lastError}');
+    } else if (c.lastReport != null &&
+        c.lastSyncAt != _seenSyncAt &&
+        c.lastReport!.pushed + c.lastReport!.pulled > 0) {
+      _seenSyncAt = c.lastSyncAt;
+      _snack('同步完成 ↑${c.lastReport!.pushed} ↓${c.lastReport!.pulled}');
+    }
+  }
+
+  void _snack(String msg) {
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg), duration: const Duration(seconds: 2)));
+  }
+
+  void _openSettings() {
     Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => SettingsPage(controller: controller)));
+        builder: (_) => SettingsPage(controller: widget.controller)));
+  }
+
+  void _openDetail(String taskId) {
+    Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => TaskDetailPage(service: service, taskId: taskId)));
+  }
+
+  Future<void> _addTask() async {
+    final title = _addController.text.trim();
+    if (title.isEmpty) {
+      return;
+    }
+    final listId = _view == 'list' ? _listId! : TodoService.defaultListId;
+    await service.addTask(
+      listId: listId,
+      title: title,
+      important: _view == 'important',
+      myDay: _view == 'myDay',
+      dueAt: _view == 'planned' ? service.todayMs : null,
+    );
+    _addController.clear();
+    _addFocus.requestFocus();
+  }
+
+  Future<String?> _textDialog(String title,
+      {String initial = '', String action = '确定'}) async {
+    final c = TextEditingController(text: initial);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+            controller: c,
+            autofocus: true,
+            onSubmitted: (v) => Navigator.pop(ctx, v)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('取消')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, c.text),
+              child: Text(action)),
+        ],
+      ),
+    );
+    c.dispose();
+    return result;
+  }
+
+  Future<bool> _confirm(String message) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        content: Text(message),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消')),
+          FilledButton(
+              style: FilledButton.styleFrom(
+                  backgroundColor: Theme.of(ctx).colorScheme.error),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('删除')),
+        ],
+      ),
+    );
+    return ok ?? false;
+  }
+
+  Future<void> _listMenu(TaskListRow list, Offset pos) async {
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy),
+      items: [
+        const PopupMenuItem(value: 'rename', child: Text('重命名')),
+        if (list.id != TodoService.defaultListId)
+          const PopupMenuItem(value: 'delete', child: Text('删除')),
+      ],
+    );
+    if (!mounted || action == null) {
+      return;
+    }
+    if (action == 'rename') {
+      final title =
+          await _textDialog('重命名清单', initial: list.title, action: '保存');
+      if (title != null && title.trim().isNotEmpty) {
+        await service.renameList(list, title.trim());
+      }
+    } else if (action == 'delete') {
+      if (await _confirm('删除清单「${list.title}」及其全部任务？')) {
+        await service.deleteList(list);
+        if (_listId == list.id) {
+          setState(() {
+            _view = 'myDay';
+            _listId = null;
+          });
+        }
+      }
+    }
+  }
+
+  Future<void> _newList() async {
+    final title = await _textDialog('新建清单', action: '创建');
+    if (title != null && title.trim().isNotEmpty) {
+      final id = await service.addList(title.trim());
+      setState(() {
+        _view = 'list';
+        _listId = id;
+      });
+    }
+  }
+
+  Widget _navTile(
+      {required IconData icon,
+      required String label,
+      required bool selected,
+      required VoidCallback onTap,
+      void Function(Offset)? onMenu}) {
+    final scheme = Theme.of(context).colorScheme;
+    final tile = Padding(
+      padding: const EdgeInsets.symmetric(
+          horizontal: TSpacing.sm, vertical: TSpacing.xs / 2),
+      child: Material(
+        color: selected
+            ? scheme.primary.withValues(alpha: 0.18)
+            : scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(TRadius.md),
+        child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
+          borderRadius: BorderRadius.circular(TRadius.md),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+                horizontal: TSpacing.lg, vertical: TSpacing.md),
+            child: Row(children: [
+              Icon(icon,
+                  size: 20,
+                  color:
+                      selected ? scheme.primary : scheme.onSurfaceVariant),
+              const SizedBox(width: TSpacing.md),
+              Expanded(
+                  child: Text(label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          color: selected ? scheme.primary : null,
+                          fontWeight:
+                              selected ? FontWeight.w600 : FontWeight.w400))),
+            ]),
+          ),
+        ),
+      ),
+    );
+    if (onMenu == null) {
+      return tile;
+    }
+    return GestureDetector(
+      onSecondaryTapDown: (d) => onMenu(d.globalPosition),
+      onLongPressStart: (d) => onMenu(d.globalPosition),
+      child: tile,
+    );
+  }
+
+  Widget _sidebar() {
+    return StreamBuilder<List<TaskListRow>>(
+      stream: service.watchLists(),
+      builder: (context, snap) {
+        final lists = snap.data ?? const [];
+        return ListView(
+          padding: const EdgeInsets.symmetric(vertical: TSpacing.sm),
+          children: [
+            for (final (key, label, icon) in _smartViews)
+              _navTile(
+                icon: icon,
+                label: label,
+                selected: _view == key,
+                onTap: () => setState(() {
+                  _view = key;
+                  _listId = null;
+                }),
+              ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(
+                  TSpacing.lg, TSpacing.lg, TSpacing.lg, TSpacing.xs),
+              child: Text('清单', style: TextStyle(fontSize: 12)),
+            ),
+            for (final l in lists)
+              _navTile(
+                icon: Icons.format_list_bulleted,
+                label: l.title,
+                selected: _view == 'list' && _listId == l.id,
+                onTap: () => setState(() {
+                  _view = 'list';
+                  _listId = l.id;
+                }),
+                onMenu: (pos) => _listMenu(l, pos),
+              ),
+            _navTile(
+                icon: Icons.add,
+                label: '新建清单',
+                selected: false,
+                onTap: _newList),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _chip(IconData icon, String label) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+          horizontal: TSpacing.sm, vertical: TSpacing.xs / 2),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(TRadius.sm),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 12, color: scheme.onSurfaceVariant),
+        const SizedBox(width: TSpacing.xs),
+        Text(label,
+            style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+      ]),
+    );
+  }
+
+  Widget _taskCard(TaskRow t, {int? reorderIndex, bool delayedDrag = false}) {
+    final scheme = Theme.of(context).colorScheme;
+    final completed = t.completedAt != null;
+    final card = Card(
+      key: ValueKey('task-${t.id}'),
+      child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
+        borderRadius: BorderRadius.circular(TRadius.md),
+        onTap: () => _openDetail(t.id),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+              horizontal: TSpacing.sm, vertical: TSpacing.xs),
+          child: Row(children: [
+            IconButton(
+              tooltip: '',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => service.toggleComplete(t),
+              icon: Icon(
+                  completed ? Icons.check_circle : Icons.circle_outlined,
+                  color:
+                      completed ? scheme.primary : scheme.onSurfaceVariant),
+            ),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(t.title,
+                        style: completed
+                            ? TextStyle(
+                                decoration: TextDecoration.lineThrough,
+                                color: scheme.onSurfaceVariant)
+                            : null),
+                    if (!completed &&
+                        (t.dueAt != null ||
+                            t.remindAt != null ||
+                            t.repeatRule != null ||
+                            t.myDayOn == service.todayMs))
+                      Padding(
+                        padding: const EdgeInsets.only(top: TSpacing.xs),
+                        child: Wrap(
+                            spacing: TSpacing.sm,
+                            runSpacing: TSpacing.xs,
+                            children: [
+                              if (t.dueAt != null)
+                                _chip(Icons.event_outlined, fmtDay(t.dueAt!)),
+                              if (t.remindAt != null)
+                                _chip(Icons.notifications_outlined,
+                                    fmtDateTime(t.remindAt!)),
+                              if (t.repeatRule != null)
+                                _chip(Icons.repeat, '重复'),
+                              if (t.myDayOn == service.todayMs)
+                                _chip(Icons.wb_sunny_outlined, '我的一天'),
+                            ]),
+                      ),
+                  ]),
+            ),
+            IconButton(
+              tooltip: '',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => service.toggleImportant(t),
+              icon: Icon(t.important ? Icons.star : Icons.star_border,
+                  color:
+                      t.important ? scheme.primary : scheme.onSurfaceVariant),
+            ),
+            if (reorderIndex != null && !delayedDrag)
+              ReorderableDragStartListener(
+                index: reorderIndex,
+                child: Padding(
+                  padding: const EdgeInsets.all(TSpacing.sm),
+                  child: Icon(Icons.drag_handle,
+                      size: 18, color: scheme.onSurfaceVariant),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+    if (reorderIndex != null && delayedDrag) {
+      return ReorderableDelayedDragStartListener(
+          key: ValueKey('task-${t.id}'), index: reorderIndex, child: card);
+    }
+    return card;
+  }
+
+  Widget _taskPane() {
+    final reorderable = _view == 'list' || _view == 'myDay';
+    final mobile = defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+    return StreamBuilder<List<TaskRow>>(
+      stream: service.watchTasks(_view, listId: _listId),
+      builder: (context, snap) {
+        final tasks = snap.data ?? const [];
+        final active = tasks.where((t) => t.completedAt == null).toList();
+        final completed =
+            tasks.where((t) => t.completedAt != null).toList();
+        return Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+                TSpacing.lg, TSpacing.lg, TSpacing.lg, TSpacing.sm),
+            child: TextField(
+              controller: _addController,
+              focusNode: _addFocus,
+              decoration: InputDecoration(
+                hintText: '添加任务',
+                prefixIcon: const Icon(Icons.add),
+                suffixIcon: Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  child: IconButton(
+                      tooltip: '',
+                      onPressed: _addTask,
+                      icon: const Icon(Icons.arrow_upward)),
+                ),
+              ),
+              onSubmitted: (_) => _addTask(),
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: TSpacing.lg),
+              children: [
+                if (active.isEmpty && completed.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(TSpacing.xl),
+                    child: Center(child: Text('暂无任务')),
+                  ),
+                if (reorderable)
+                  ReorderableListView(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    buildDefaultDragHandles: false,
+                    onReorderItem: (oldIndex, newIndex) {
+                      final moved = active[oldIndex];
+                      final rest = [...active]..removeAt(oldIndex);
+                      final prev = newIndex > 0 ? rest[newIndex - 1] : null;
+                      final next =
+                          newIndex < rest.length ? rest[newIndex] : null;
+                      service.moveTask(moved, prev, next);
+                    },
+                    children: [
+                      for (var i = 0; i < active.length; i++)
+                        _taskCard(active[i],
+                            reorderIndex: i, delayedDrag: mobile),
+                    ],
+                  )
+                else
+                  for (final t in active) _taskCard(t),
+                if (completed.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: TSpacing.lg, vertical: TSpacing.sm),
+                    child: InkWell(
+                      mouseCursor: WidgetStateMouseCursor.clickable,
+                      borderRadius: BorderRadius.circular(TRadius.sm),
+                      onTap: () =>
+                          setState(() => _showCompleted = !_showCompleted),
+                      child: Padding(
+                        padding: const EdgeInsets.all(TSpacing.sm),
+                        child: Row(children: [
+                          Icon(
+                              _showCompleted
+                                  ? Icons.expand_more
+                                  : Icons.chevron_right,
+                              size: 18),
+                          const SizedBox(width: TSpacing.xs),
+                          Text('已完成 (${completed.length})'),
+                        ]),
+                      ),
+                    ),
+                  ),
+                if (_showCompleted)
+                  for (final t in completed) _taskCard(t),
+              ],
+            ),
+          ),
+        ]);
+      },
+    );
   }
 
   @override
@@ -23,62 +495,70 @@ class HomePage extends StatelessWidget {
           ? LogicalKeyboardKey.meta
           : LogicalKeyboardKey.control;
       bindings[LogicalKeySet(modifier, LogicalKeyboardKey.comma)] =
-          () => _openSettings(context);
+          _openSettings;
     }
+    final smartLabel = _smartViews
+        .firstWhere((v) => v.$1 == _view, orElse: () => _smartViews.first)
+        .$2;
     return CallbackShortcuts(
       bindings: bindings,
       child: ListenableBuilder(
-        listenable: controller,
+        listenable: widget.controller,
         builder: (context, _) {
-          final syncing = controller.syncing;
-          return Scaffold(
-            appBar: AppBar(
-              title: const Text('Todo'),
-              actions: [
-                IconButton(
-                  tooltip: '',
-                  onPressed: syncing || !controller.configured
-                      ? null
-                      : () => controller.syncNow(trigger: '手动'),
-                  icon: syncing
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.sync),
-                ),
-                IconButton(
-                  tooltip: '',
-                  onPressed: () => _openSettings(context),
-                  icon: const Icon(Icons.settings_outlined),
-                ),
-              ],
-            ),
-            body: SafeArea(child: _body(context)),
-          );
+          final syncing = widget.controller.syncing;
+          return LayoutBuilder(builder: (context, constraints) {
+            final wide = constraints.maxWidth >= TLayout.wideBreakpoint;
+            return Scaffold(
+              appBar: AppBar(
+                title: _view == 'list'
+                    ? StreamBuilder<TaskListRow?>(
+                        stream: service.watchList(_listId!),
+                        builder: (context, snap) =>
+                            Text(snap.data?.title ?? '清单'))
+                    : Text(smartLabel),
+                actions: [
+                  IconButton(
+                    tooltip: '',
+                    onPressed: syncing || !widget.controller.configured
+                        ? null
+                        : () =>
+                            widget.controller.syncNow(trigger: '手动'),
+                    icon: syncing
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child:
+                                CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.sync),
+                  ),
+                  IconButton(
+                    tooltip: '',
+                    onPressed: _openSettings,
+                    icon: const Icon(Icons.settings_outlined),
+                  ),
+                ],
+              ),
+              drawer: wide
+                  ? null
+                  : Drawer(child: SafeArea(child: _sidebar())),
+              body: SafeArea(
+                child: wide
+                    ? Row(children: [
+                        SizedBox(
+                            width: TLayout.sidebarWidth, child: _sidebar()),
+                        Container(
+                            width: 1,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .outlineVariant),
+                        Expanded(child: _taskPane()),
+                      ])
+                    : _taskPane(),
+              ),
+            );
+          });
         },
       ),
     );
-  }
-
-  Widget _body(BuildContext context) {
-    if (!controller.configured) {
-      return const Center(child: Text('未配置同步后端，点右上角设置开始'));
-    }
-    final error = controller.lastError;
-    if (error != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text('同步失败：$error', textAlign: TextAlign.center),
-        ),
-      );
-    }
-    final report = controller.lastReport;
-    if (report == null) {
-      return const Center(child: Text('已配置，点右上角同步按钮开始'));
-    }
-    return Center(
-        child: Text('同步完成 ↑${report.pushed} ↓${report.pulled}'));
   }
 }

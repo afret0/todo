@@ -3,16 +3,25 @@ import 'package:flutter/material.dart';
 import 'core/app_log.dart';
 import 'data/db_open.dart';
 import 'data/drift_store.dart';
+import 'data/todo_service.dart';
 import 'state/sync_controller.dart';
 import 'ui/home_page.dart';
+import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     final db = await openAppDb();
-    final controller = SyncController(store: DriftSyncStore(db));
+    final store = DriftSyncStore(db);
+    final controller = SyncController(store: store);
     await controller.init();
-    runApp(TodoApp(controller: controller));
+    final service = TodoService(
+        db: db,
+        store: store,
+        deviceId: controller.deviceId!,
+        onChanged: controller.markLocalChanged);
+    await service.seedDefaultList();
+    runApp(TodoApp(controller: controller, service: service));
   } catch (err) {
     logError('fail, 启动失败, err: $err');
     runApp(StartupErrorApp(message: '$err'));
@@ -20,27 +29,18 @@ Future<void> main() async {
 }
 
 class TodoApp extends StatelessWidget {
-  const TodoApp({super.key, required this.controller});
+  const TodoApp({super.key, required this.controller, required this.service});
 
   final SyncController controller;
+  final TodoService service;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Todo',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-            seedColor: Colors.teal, brightness: Brightness.dark),
-        useMaterial3: true,
-        iconButtonTheme: const IconButtonThemeData(
-          style: ButtonStyle(mouseCursor: WidgetStateMouseCursor.clickable),
-        ),
-        filledButtonTheme: const FilledButtonThemeData(
-          style: ButtonStyle(mouseCursor: WidgetStateMouseCursor.clickable),
-        ),
-      ),
-      home: HomePage(controller: controller),
+      theme: buildTodoTheme(),
+      home: HomePage(controller: controller, service: service),
     );
   }
 }

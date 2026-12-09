@@ -1,0 +1,655 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../data/db.dart';
+import '../data/todo_service.dart';
+import 'format.dart';
+import 'theme.dart';
+
+class TaskDetailPage extends StatefulWidget {
+  const TaskDetailPage(
+      {super.key, required this.service, required this.taskId});
+
+  final TodoService service;
+  final String taskId;
+
+  @override
+  State<TaskDetailPage> createState() => _TaskDetailPageState();
+}
+
+class _TaskDetailPageState extends State<TaskDetailPage> {
+  final _title = TextEditingController();
+  final _notes = TextEditingController();
+  final _titleFocus = FocusNode();
+  final _notesFocus = FocusNode();
+  final _stepController = TextEditingController();
+  final _stepFocus = FocusNode();
+  StreamSubscription<TaskRow?>? _sub;
+  TaskRow? _row;
+  Timer? _titleDebounce;
+  Timer? _notesDebounce;
+  DateTime? _titleFirstDirty;
+  DateTime? _notesFirstDirty;
+
+  TodoService get service => widget.service;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleFocus.addListener(() {
+      if (!_titleFocus.hasFocus) {
+        _flushTitle();
+        final row = _row;
+        if (row != null && _title.text.trim().isEmpty) {
+          _title.text = row.title;
+        }
+      }
+    });
+    _notesFocus.addListener(() {
+      if (!_notesFocus.hasFocus) {
+        _flushNotes();
+      }
+    });
+    _sub = service.watchTask(widget.taskId).listen((row) {
+      if (!mounted) {
+        return;
+      }
+      if (row == null || row.deleted) {
+        Navigator.of(context).maybePop();
+        return;
+      }
+      setState(() {
+        _row = row;
+        if (!_titleFocus.hasFocus) {
+          _title.text = row.title;
+        }
+        if (!_notesFocus.hasFocus) {
+          _notes.text = row.notes ?? '';
+        }
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _flushTitle();
+    _flushNotes();
+    _titleDebounce?.cancel();
+    _notesDebounce?.cancel();
+    _sub?.cancel();
+    _title.dispose();
+    _notes.dispose();
+    _titleFocus.dispose();
+    _notesFocus.dispose();
+    _stepController.dispose();
+    _stepFocus.dispose();
+    super.dispose();
+  }
+
+  void _flushTitle() {
+    _titleDebounce?.cancel();
+    _titleDebounce = null;
+    _titleFirstDirty = null;
+    final row = _row;
+    if (row == null) {
+      return;
+    }
+    final v = _title.text.trim();
+    if (v.isEmpty || v == row.title) {
+      return;
+    }
+    service.setTitle(row, v);
+  }
+
+  void _flushNotes() {
+    _notesDebounce?.cancel();
+    _notesDebounce = null;
+    _notesFirstDirty = null;
+    final row = _row;
+    if (row == null) {
+      return;
+    }
+    final v = _notes.text.trim();
+    final next = v.isEmpty ? null : v;
+    if (next == row.notes) {
+      return;
+    }
+    service.setNotes(row, next);
+  }
+
+  void _onTitleChanged(String _) {
+    _titleFirstDirty ??= DateTime.now();
+    _titleDebounce?.cancel();
+    if (DateTime.now().difference(_titleFirstDirty!) >=
+        const Duration(seconds: 3)) {
+      _flushTitle();
+      return;
+    }
+    _titleDebounce = Timer(const Duration(milliseconds: 500), _flushTitle);
+  }
+
+  void _onNotesChanged(String _) {
+    _notesFirstDirty ??= DateTime.now();
+    _notesDebounce?.cancel();
+    if (DateTime.now().difference(_notesFirstDirty!) >=
+        const Duration(seconds: 3)) {
+      _flushNotes();
+      return;
+    }
+    _notesDebounce = Timer(const Duration(milliseconds: 500), _flushNotes);
+  }
+
+  Future<void> _addStep() async {
+    final title = _stepController.text.trim();
+    final row = _row;
+    if (title.isEmpty || row == null) {
+      return;
+    }
+    await service.addStep(row.id, title);
+    _stepController.clear();
+    _stepFocus.requestFocus();
+  }
+
+  Future<void> _pickDue() async {
+    final row = _row;
+    if (row == null) {
+      return;
+    }
+    final initial = row.dueAt != null
+        ? DateTime.fromMillisecondsSinceEpoch(row.dueAt!)
+        : DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (picked == null) {
+      return;
+    }
+    await service.setDue(
+        row, DateTime(picked.year, picked.month, picked.day).millisecondsSinceEpoch);
+  }
+
+  Future<void> _pickRemind() async {
+    final row = _row;
+    if (row == null) {
+      return;
+    }
+    final initial = row.remindAt != null
+        ? DateTime.fromMillisecondsSinceEpoch(row.remindAt!)
+        : DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (picked == null || !mounted) {
+      return;
+    }
+    final time = await showTimePicker(
+      context: context,
+      initialTime: row.remindAt != null
+          ? TimeOfDay.fromDateTime(initial)
+          : const TimeOfDay(hour: 9, minute: 0),
+    );
+    if (time == null) {
+      return;
+    }
+    await service.setRemind(
+        row,
+        DateTime(picked.year, picked.month, picked.day, time.hour, time.minute)
+            .millisecondsSinceEpoch);
+  }
+
+  String _repeatLabel(RepeatRule? rule) {
+    if (rule == null) {
+      return '不重复';
+    }
+    return switch (rule.type) {
+      'daily' => '每天',
+      'weekly' => '每周',
+      'monthly' => '每月',
+      'yearly' => '每年',
+      _ => '不重复',
+    };
+  }
+
+  Future<void> _pickRepeat() async {
+    final row = _row;
+    if (row == null) {
+      return;
+    }
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('重复'),
+        children: [
+          for (final (key, label) in [
+            ('none', '不重复'),
+            ('daily', '每天'),
+            ('weekly', '每周'),
+            ('monthly', '每月'),
+            ('yearly', '每年'),
+          ])
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, key),
+              child: Text(label),
+            ),
+        ],
+      ),
+    );
+    if (choice == null) {
+      return;
+    }
+    if (choice == 'none') {
+      await service.setRepeat(row, null);
+      return;
+    }
+    final base = row.dueAt != null
+        ? DateTime.fromMillisecondsSinceEpoch(row.dueAt!)
+        : DateTime.now();
+    await service.setRepeat(
+        row,
+        RepeatRule(
+            type: choice,
+            weekdays: choice == 'weekly' ? [base.weekday] : const []));
+  }
+
+  Future<void> _pickList() async {
+    final row = _row;
+    if (row == null) {
+      return;
+    }
+    final lists = await service.watchLists().first;
+    if (!mounted) {
+      return;
+    }
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('移动到清单'),
+        children: [
+          for (final l in lists)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, l.id),
+              child: Text(l.title),
+            ),
+        ],
+      ),
+    );
+    if (choice == null || choice == row.listId) {
+      return;
+    }
+    await service.moveToList(row, choice);
+  }
+
+  Future<void> _delete() async {
+    final row = _row;
+    if (row == null) {
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        content: Text('删除任务「${row.title}」？'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消')),
+          FilledButton(
+              style: FilledButton.styleFrom(
+                  backgroundColor: Theme.of(ctx).colorScheme.error),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('删除')),
+        ],
+      ),
+    );
+    if (ok ?? false) {
+      await service.deleteTask(row);
+    }
+  }
+
+  Widget _actionRow(
+      {required IconData icon,
+      required String label,
+      required VoidCallback onTap,
+      Widget? trailing,
+      bool active = false}) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+          horizontal: TSpacing.lg, vertical: TSpacing.xs / 2),
+      child: Material(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(TRadius.md),
+        child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
+          borderRadius: BorderRadius.circular(TRadius.md),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+                horizontal: TSpacing.lg, vertical: TSpacing.md),
+            child: Row(children: [
+              Icon(icon,
+                  size: 20,
+                  color: active ? scheme.primary : scheme.onSurfaceVariant),
+              const SizedBox(width: TSpacing.md),
+              Expanded(
+                  child: Text(label,
+                      style: active
+                          ? TextStyle(color: scheme.primary)
+                          : null)),
+              ?trailing,
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _clearButton(VoidCallback onClear) {
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      child: IconButton(
+        tooltip: '',
+        visualDensity: VisualDensity.compact,
+        onPressed: onClear,
+        icon: const Icon(Icons.close, size: 18),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final row = _row;
+    final scheme = Theme.of(context).colorScheme;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          _flushTitle();
+          _flushNotes();
+          Navigator.of(context).maybePop();
+        },
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('任务')),
+        body: row == null
+            ? const Center(child: CircularProgressIndicator())
+            : SafeArea(
+                child: ListView(
+                  padding: const EdgeInsets.only(bottom: TSpacing.xl),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                          TSpacing.lg, TSpacing.lg, TSpacing.sm, TSpacing.sm),
+                      child: Row(children: [
+                        IconButton(
+                          tooltip: '',
+                          onPressed: () => service.toggleComplete(row),
+                          icon: Icon(
+                              row.completedAt != null
+                                  ? Icons.check_circle
+                                  : Icons.circle_outlined,
+                              color: row.completedAt != null
+                                  ? scheme.primary
+                                  : scheme.onSurfaceVariant),
+                        ),
+                        Expanded(
+                          child: TextField(
+                            controller: _title,
+                            focusNode: _titleFocus,
+                            style: Theme.of(context).textTheme.titleLarge,
+                            decoration: const InputDecoration(
+                              border: InputBorder.none,
+                              hintText: '任务标题',
+                            ),
+                            onChanged: _onTitleChanged,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: '',
+                          onPressed: () => service.toggleImportant(row),
+                          icon: Icon(
+                              row.important ? Icons.star : Icons.star_border,
+                              color: row.important
+                                  ? scheme.primary
+                                  : scheme.onSurfaceVariant),
+                        ),
+                      ]),
+                    ),
+                    StreamBuilder<List<StepRow>>(
+                      stream: service.watchSteps(row.id),
+                      builder: (context, snap) {
+                        final steps = snap.data ?? const [];
+                        return Column(children: [
+                          for (final s in steps)
+                            _StepTile(
+                                key: ValueKey('step-${s.id}'),
+                                service: service,
+                                step: s),
+                        ]);
+                      },
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: TSpacing.lg, vertical: TSpacing.xs / 2),
+                      child: TextField(
+                        controller: _stepController,
+                        focusNode: _stepFocus,
+                        decoration: const InputDecoration(
+                          hintText: '添加步骤',
+                          prefixIcon: Icon(Icons.add),
+                        ),
+                        onSubmitted: (_) => _addStep(),
+                      ),
+                    ),
+                    _actionRow(
+                      icon: Icons.wb_sunny_outlined,
+                      label: row.myDayOn == service.todayMs
+                          ? '已加入我的一天'
+                          : '加入我的一天',
+                      active: row.myDayOn == service.todayMs,
+                      onTap: () => service.setMyDay(
+                          row, row.myDayOn != service.todayMs),
+                    ),
+                    _actionRow(
+                      icon: Icons.event_outlined,
+                      label: row.dueAt == null
+                          ? '添加到期日期'
+                          : '到期 ${fmtDay(row.dueAt!)}',
+                      active: row.dueAt != null,
+                      onTap: _pickDue,
+                      trailing: row.dueAt == null
+                          ? null
+                          : _clearButton(() => service.setDue(row, null)),
+                    ),
+                    _actionRow(
+                      icon: Icons.notifications_outlined,
+                      label: row.remindAt == null
+                          ? '提醒我'
+                          : '提醒 ${fmtDateTime(row.remindAt!)}',
+                      active: row.remindAt != null,
+                      onTap: _pickRemind,
+                      trailing: row.remindAt == null
+                          ? null
+                          : _clearButton(() => service.setRemind(row, null)),
+                    ),
+                    _actionRow(
+                      icon: Icons.repeat,
+                      label: '重复 · ${_repeatLabel(RepeatRule.decode(row.repeatRule))}',
+                      active: row.repeatRule != null,
+                      onTap: _pickRepeat,
+                    ),
+                    StreamBuilder<List<TaskListRow>>(
+                      stream: service.watchLists(),
+                      builder: (context, snap) {
+                        final lists = snap.data ?? const [];
+                        final current = lists
+                            .where((l) => l.id == row.listId)
+                            .firstOrNull;
+                        return _actionRow(
+                          icon: Icons.format_list_bulleted,
+                          label: '清单 · ${current?.title ?? ''}',
+                          onTap: _pickList,
+                        );
+                      },
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                          TSpacing.lg, TSpacing.md, TSpacing.lg, TSpacing.xs),
+                      child: TextField(
+                        controller: _notes,
+                        focusNode: _notesFocus,
+                        maxLines: null,
+                        decoration: const InputDecoration(
+                          hintText: '添加备注',
+                          alignLabelWithHint: true,
+                        ),
+                        onChanged: _onNotesChanged,
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                          TSpacing.lg, TSpacing.lg, TSpacing.lg, TSpacing.sm),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          style: TextButton.styleFrom(
+                              foregroundColor: scheme.error),
+                          onPressed: _delete,
+                          icon: const Icon(Icons.delete_outline),
+                          label: const Text('删除任务'),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+class _StepTile extends StatefulWidget {
+  const _StepTile(
+      {super.key, required this.service, required this.step});
+
+  final TodoService service;
+  final StepRow step;
+
+  @override
+  State<_StepTile> createState() => _StepTileState();
+}
+
+class _StepTileState extends State<_StepTile> {
+  late final TextEditingController _controller;
+  final _focus = FocusNode();
+  Timer? _debounce;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.step.title);
+    _focus.addListener(() {
+      if (!_focus.hasFocus) {
+        _flush();
+        if (_controller.text.trim().isEmpty) {
+          _controller.text = widget.step.title;
+        }
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _StepTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_focus.hasFocus && oldWidget.step.title != widget.step.title) {
+      _controller.text = widget.step.title;
+    }
+  }
+
+  @override
+  void dispose() {
+    _flush();
+    _debounce?.cancel();
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _flush() {
+    _debounce?.cancel();
+    _debounce = null;
+    final v = _controller.text.trim();
+    if (v.isEmpty || v == widget.step.title) {
+      return;
+    }
+    widget.service.renameStep(widget.step, v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final completed = widget.step.completedAt != null;
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+          horizontal: TSpacing.lg, vertical: TSpacing.xs / 2),
+      child: Material(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(TRadius.md),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+              horizontal: TSpacing.sm, vertical: TSpacing.xs),
+          child: Row(children: [
+            IconButton(
+              tooltip: '',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => widget.service.toggleStep(widget.step),
+              icon: Icon(
+                  completed ? Icons.check_circle : Icons.circle_outlined,
+                  size: 20,
+                  color:
+                      completed ? scheme.primary : scheme.onSurfaceVariant),
+            ),
+            Expanded(
+              child: TextField(
+                controller: _controller,
+                focusNode: _focus,
+                decoration: const InputDecoration(
+                  border: InputBorder.none,
+                  isDense: true,
+                ),
+                style: completed
+                    ? TextStyle(
+                        decoration: TextDecoration.lineThrough,
+                        color: scheme.onSurfaceVariant)
+                    : null,
+                onChanged: (_) {
+                  _debounce?.cancel();
+                  _debounce =
+                      Timer(const Duration(milliseconds: 500), _flush);
+                },
+              ),
+            ),
+            Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              child: IconButton(
+                tooltip: '',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => widget.service.deleteStep(widget.step),
+                icon: Icon(Icons.close,
+                    size: 18, color: scheme.onSurfaceVariant),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}

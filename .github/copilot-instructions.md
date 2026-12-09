@@ -25,12 +25,15 @@
 - `lib/sync/`：record（信封+LWW）、layout（key 命名+编解码）、backend（抽象）、webdav_backend、s3_signer、s3_backend、store（SyncStore 抽象）、engine（pull/push/bootstrap/compact）。
 - `lib/data/`：db.dart（drift 七表：五实体 + sync_meta + device_watermark）。**SQL 列名是 snake_case（drift 默认映射），raw SQL 必须写 updated_at/origin_device 等；wire payload 保持 camelCase**，两套名字在 drift_store 里映射。db_open 条件导入：io 用 Application Support/todo.sqlite；web 用 WasmDatabase + web/ 下 sqlite3.wasm、drift_worker.js（从 drift 同版本 release 下载，升级 drift 要同步换资产）。
 - `lib/state/`：sync_config（JSON 存 sync_meta 'syncConfig'，凭据明文存本机库）、sync_controller（deviceId 首启 uuid 持久化；手动 syncNow + 5 分钟轮询 + markLocalChanged 2 秒防抖；syncing 防重入；backendFactory 可注入供测试）。
-- `lib/ui/`：home_page（AppBar 同步/设置按钮，无中文 tooltip，桌面 Cmd/Ctrl+, 开设置）、settings_page（后端表单 + 保留天数，Esc 关闭）。
+- `lib/data/todo_service.dart`：全部 CRUD 的唯一入口，每个变更 = `store.upsert(SyncRecord)` + `onChanged()`（接 controller.markLocalChanged），禁止绕过它直接写库。默认清单固定 id `default`、标题「任务」（多设备收敛，不 uuid）；排序 sortGap=1024 中点插值；我的一天 = `myDayOn == 本地当天零点毫秒`（天然每日清空，无定时任务）；重复规则 JSON `{type,interval,weekdays}`（daily/weekly/monthly/yearly，月末钳制），完成重复任务克隆下一次（到期/提醒同 delta 推进、步骤重置未完成、myDayOn 清空）；删除任务/清单级联步骤/附件/任务 tombstone。
+- `lib/ui/`：theme.dart（TSpacing/TRadius/TLayout/TMotion tokens + buildTodoTheme 暗色 teal + CJK fallback，UI 一律走 tokens）、home_page（侧栏智能视图 myDay/important/planned/all + 清单列表，≥900 固定侧栏否则 Drawer；任务卡片 + 已完成折叠分组 + 添加输入框提交后保留焦点；清单/我的一天视图可拖动排序，桌面 drag handle、移动长按；同步结果 SnackBar，无中文 tooltip，桌面 Cmd/Ctrl+, 开设置）、task_detail_page（标题/备注 500ms 防抖 + 3s maxWait + 失焦即存；步骤内联编辑；到期/提醒/重复/移动清单/删除；Esc 先 flush 再关；远端删除自动关页）、settings_page（后端表单 + 保留天数，Esc 关闭）、format.dart（日期展示）。编辑字段外部刷新仅在失焦时写 controller（IME 安全）。
 - 平台基建：macos 两份 entitlements 均已加 network.client；android main/AndroidManifest.xml 已声明 INTERNET（release 必需，模板只给 debug）。
-- `test/helpers/`：MemorySyncStore、FakeBackend——ops 序列用于断言「无全量读取、先段后 head」，onGet 钩子模拟压实竞态。
+- `test/helpers/`：MemorySyncStore、FakeBackend——ops 序列用于断言「无全量读取、先段后 head」，onGet 钩子模拟压实竞态。widget 测试用真 `NativeDatabase.memory()`，drift 首帧/写入等真实异步一律包 `tester.runAsync`，teardown（controller.dispose → pump 20ms → db.close）在测试体内。
 - SigV4 用 AWS 官方 GET Object 示例向量测试（`test/s3_signer_test.dart`），改签名器不得改期望值。
 - 后端测试用 `MockClient`，不触网；WebDAV 的 PUT 409 → 逐级 MKCOL 重试是坚果云兼容路径，保留。
 
 ## 功能语义
 
 对齐 Microsoft To Do（用户拍板）：清单/分组、任务+步骤、我的一天（每日清空）、重要、到期/提醒、备注、重复、已完成、手动排序。UI 遵守全局 Flutter 设计语言规矩（tokens、暗色默认、列表卡片、可点击小手等）。
+
+已实现（1.0.2）：清单 CRUD、任务+步骤 CRUD、我的一天/重要/到期/重复/备注/已完成/手动排序、重复间隔固定 1（自定义间隔未做）。待做：本地通知提醒（flutter_local_notifications）、附件上传下载（25MB 上限）、搜索、分组 UI、内置 CJK 字体。

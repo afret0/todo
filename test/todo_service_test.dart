@@ -1,0 +1,198 @@
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:todo/data/db.dart';
+import 'package:todo/data/drift_store.dart';
+import 'package:todo/data/todo_service.dart';
+
+int ms(int y, int m, int d) => DateTime(y, m, d).millisecondsSinceEpoch;
+
+void main() {
+  late AppDb db;
+  late DriftSyncStore store;
+  late TodoService service;
+  var changes = 0;
+
+  setUp(() {
+    db = AppDb(NativeDatabase.memory());
+    store = DriftSyncStore(db);
+    changes = 0;
+    service = TodoService(
+        db: db, store: store, deviceId: 'dev-a', onChanged: () => changes++);
+  });
+
+  tearDown(() async {
+    await db.close();
+  });
+
+  Future<TaskRow> taskRow(String id) =>
+      (db.select(db.task)..where((t) => t.id.equals(id))).getSingle();
+
+  group('RepeatRule.nextDue', () {
+    test('各周期推进与月末钳制', () {
+      final cases = [
+        (const RepeatRule(type: 'daily'), ms(2026, 1, 1), ms(2026, 1, 2)),
+        (const RepeatRule(type: 'daily', interval: 3), ms(2026, 1, 1),
+            ms(2026, 1, 4)),
+        (const RepeatRule(type: 'weekly', weekdays: [1, 3, 5]),
+            ms(2026, 1, 7), ms(2026, 1, 9)),
+        (const RepeatRule(type: 'weekly', weekdays: [1, 3, 5]),
+            ms(2026, 1, 9), ms(2026, 1, 12)),
+        (const RepeatRule(type: 'monthly'), ms(2026, 1, 31), ms(2026, 2, 28)),
+        (const RepeatRule(type: 'yearly'), ms(2024, 2, 29), ms(2025, 2, 28)),
+      ];
+      for (final (rule, due, expected) in cases) {
+        expect(rule.nextDue(due), expected,
+            reason: '${rule.encode()} from $due');
+      }
+      expect(const RepeatRule(type: 'daily').nextDue(null), isNull);
+    });
+
+    test('编解码往返一致', () {
+      const rule =
+          RepeatRule(type: 'weekly', interval: 2, weekdays: [1, 3, 5]);
+      final decoded = RepeatRule.decode(rule.encode())!;
+      expect(decoded.type, 'weekly');
+      expect(decoded.interval, 2);
+      expect(decoded.weekdays, [1, 3, 5]);
+      expect(RepeatRule.decode(null), isNull);
+      expect(RepeatRule.decode(''), isNull);
+    });
+  });
+
+  test('默认清单固定 id 且幂等', () async {
+    await service.seedDefaultList();
+    await service.seedDefaultList();
+    final lists = await service.watchLists().first;
+    expect(lists.length, 1);
+    expect(lists.single.id, TodoService.defaultListId);
+    expect(lists.single.title, '任务');
+  });
+
+  test('新任务 sortKey 递增且列表按 sortKey 排序', () async {
+    await service.seedDefaultList();
+    final a = await service.addTask(
+        listId: TodoService.defaultListId, title: 'a');
+    final b = await service.addTask(
+        listId: TodoService.defaultListId, title: 'b');
+    expect((await taskRow(a)).sortKey, TodoService.sortGap);
+    expect((await taskRow(b)).sortKey, TodoService.sortGap * 2);
+    final rows = await service
+        .watchTasks('list', listId: TodoService.defaultListId)
+        .first;
+    expect(rows.map((r) => r.title).toList(), ['a', 'b']);
+    expect(changes, greaterThan(0));
+  });
+
+  test('勾选完成再取消', () async {
+    await service.seedDefaultList();
+    final id = await service.addTask(
+        listId: TodoService.defaultListId, title: 'a');
+    await service.toggleComplete(await taskRow(id));
+    expect((await taskRow(id)).completedAt, isNotNull);
+    await service.toggleComplete(await taskRow(id));
+    expect((await taskRow(id)).completedAt, isNull);
+  });
+
+  test('完成重复任务生成下一次并克隆未完成步骤', () async {
+    await service.seedDefaultList();
+    final id = await service.addTask(
+        listId: TodoService.defaultListId, title: '晨跑', myDay: true);
+    final due = ms(2026, 1, 1);
+    await service.setDue(await taskRow(id), due);
+    await service.setRemind(await taskRow(id), due + 9 * 3600 * 1000);
+    await service.setRepeat(await taskRow(id), const RepeatRule(type: 'daily'));
+    final s1 = await service.addStep(id, '热身');
+    await service.addStep(id, '拉伸');
+    await service.toggleStep(
+        await (db.select(db.step)..where((s) => s.id.equals(s1)))
+            .getSingle());
+
+    await service.toggleComplete(await taskRow(id));
+
+    expect((await taskRow(id)).completedAt, isNotNull);
+    final rows = await service
+        .watchTasks('list', listId: TodoService.defaultListId)
+        .first;
+    expect(rows.length, 2);
+    final next = rows.firstWhere((r) => r.id != id);
+    expect(next.dueAt, ms(2026, 1, 2));
+    expect(next.remindAt, ms(2026, 1, 2) + 9 * 3600 * 1000);
+    expect(next.myDayOn, isNull);
+    expect(next.completedAt, isNull);
+    final steps = await service.watchSteps(next.id).first;
+    expect(steps.map((s) => s.title).toSet(), {'热身', '拉伸'});
+    expect(steps.every((s) => s.completedAt == null), isTrue);
+    expect(steps.every((s) => s.id != s1), isTrue);
+  });
+
+  test('删除任务级联步骤墓碑', () async {
+    await service.seedDefaultList();
+    final id = await service.addTask(
+        listId: TodoService.defaultListId, title: 'a');
+    final stepId = await service.addStep(id, 's');
+    await service.deleteTask(await taskRow(id));
+    expect((await store.record('task', id))!.deleted, isTrue);
+    expect((await store.record('step', stepId))!.deleted, isTrue);
+    final rows = await service
+        .watchTasks('list', listId: TodoService.defaultListId)
+        .first;
+    expect(rows, isEmpty);
+  });
+
+  test('删除清单级联任务', () async {
+    await service.seedDefaultList();
+    final listId = await service.addList('工作');
+    final taskId = await service.addTask(listId: listId, title: 'a');
+    final list = await (db.select(db.taskList)
+          ..where((t) => t.id.equals(listId)))
+        .getSingle();
+    await service.deleteList(list);
+    expect((await store.record('list', listId))!.deleted, isTrue);
+    expect((await store.record('task', taskId))!.deleted, isTrue);
+    expect((await service.watchLists().first).map((l) => l.id),
+        [TodoService.defaultListId]);
+  });
+
+  test('我的一天按当天过滤并可移出', () async {
+    await service.seedDefaultList();
+    final id = await service.addTask(
+        listId: TodoService.defaultListId, title: 'a', myDay: true);
+    await service.addTask(listId: TodoService.defaultListId, title: 'b');
+    var rows = await service.watchTasks('myDay').first;
+    expect(rows.map((r) => r.title).toList(), ['a']);
+    await service.setMyDay(await taskRow(id), false);
+    rows = await service.watchTasks('myDay').first;
+    expect(rows, isEmpty);
+  });
+
+  test('拖动排序取中点 sortKey', () async {
+    await service.seedDefaultList();
+    final a = await service.addTask(
+        listId: TodoService.defaultListId, title: 'a');
+    final b = await service.addTask(
+        listId: TodoService.defaultListId, title: 'b');
+    final c = await service.addTask(
+        listId: TodoService.defaultListId, title: 'c');
+    await service.moveTask(
+        await taskRow(c), await taskRow(a), await taskRow(b));
+    expect((await taskRow(c)).sortKey, TodoService.sortGap * 3 ~/ 2);
+    final rows = await service
+        .watchTasks('list', listId: TodoService.defaultListId)
+        .first;
+    expect(rows.map((r) => r.title).toList(), ['a', 'c', 'b']);
+
+    await service.moveTask(await taskRow(c), null, await taskRow(a));
+    expect((await taskRow(c)).sortKey, TodoService.sortGap ~/ 2);
+  });
+
+  test('无到期日设置重复时补当天到期', () async {
+    await service.seedDefaultList();
+    final id = await service.addTask(
+        listId: TodoService.defaultListId, title: 'a');
+    await service.setRepeat(
+        await taskRow(id), const RepeatRule(type: 'daily'));
+    final row = await taskRow(id);
+    expect(row.dueAt, service.todayMs);
+    expect(RepeatRule.decode(row.repeatRule)!.type, 'daily');
+  });
+}
