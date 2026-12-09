@@ -60,8 +60,15 @@ class SyncController extends ChangeNotifier {
     }
     final raw = await store.meta('syncConfig');
     if (raw != null) {
-      config = SyncConfig.fromJson(
+      final loaded = SyncConfig.fromJson(
           (jsonDecode(raw) as Map).cast<String, Object?>());
+      config = normalizeSyncConfig(loaded);
+      if (config!.webdavUrl != loaded.webdavUrl ||
+          config!.s3Prefix != loaded.s3Prefix) {
+        logInfo(
+            'hit, 存量配置使用根目录已自动补 todo 路径, webdavUrl: ${loaded.webdavUrl} -> ${config!.webdavUrl}, s3Prefix: ${loaded.s3Prefix} -> ${config!.s3Prefix}');
+        await store.setMeta('syncConfig', jsonEncode(config!.toJson()));
+      }
       _rebuildEngine();
     }
     _restartPoll();
@@ -69,8 +76,14 @@ class SyncController extends ChangeNotifier {
   }
 
   Future<void> saveConfig(SyncConfig c) async {
-    config = c;
-    await store.setMeta('syncConfig', jsonEncode(c.toJson()));
+    final normalized = normalizeSyncConfig(c);
+    if (normalized.webdavUrl != c.webdavUrl ||
+        normalized.s3Prefix != c.s3Prefix) {
+      logInfo(
+          'hit, 配置使用根目录已自动补 todo 路径, webdavUrl: ${c.webdavUrl} -> ${normalized.webdavUrl}, s3Prefix: ${c.s3Prefix} -> ${normalized.s3Prefix}');
+    }
+    config = normalized;
+    await store.setMeta('syncConfig', jsonEncode(normalized.toJson()));
     _rebuildEngine();
     _restartPoll();
     logInfo('done, 同步配置已保存, backend: ${c.backend}, retentionDays: ${c.retentionDays}');

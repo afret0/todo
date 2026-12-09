@@ -1,0 +1,89 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:todo/state/app_state.dart';
+import 'package:todo/state/sync_controller.dart';
+import 'package:todo/ui/settings_page.dart';
+import 'package:todo/ui/theme.dart';
+
+import 'helpers/memory_store.dart';
+
+void main() {
+  late MemorySyncStore store;
+  late SyncController controller;
+  late AppState appState;
+
+  setUp(() async {
+    store = MemorySyncStore();
+    controller = SyncController(store: store);
+    appState = AppState(store);
+    await controller.init();
+    await appState.init();
+  });
+
+  Future<void> cleanup(WidgetTester tester) async {
+    controller.dispose();
+    appState.dispose();
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+
+  Future<void> pumpSettings(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1400, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTodoTheme(),
+      home: SettingsPage(controller: controller, appState: appState),
+    ));
+    await tester.pump();
+  }
+
+  testWidgets('WebDAV 根目录保存自动补 /todo/ 并回显', (tester) async {
+    await pumpSettings(tester);
+    await tester.enterText(
+        find.byType(TextField).at(0), 'https://dav.example.com');
+    await tester.tap(find.text('保存'));
+    await tester.pump();
+    expect(controller.config!.webdavUrl, 'https://dav.example.com/todo/');
+    expect(find.text('https://dav.example.com/todo/'), findsOneWidget);
+    await cleanup(tester);
+  });
+
+  testWidgets('S3 空前缀保存回退 todo/', (tester) async {
+    await pumpSettings(tester);
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('S3 兼容（OSS/MinIO/R2）').last);
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), 'https://oss.example.com');
+    await tester.enterText(fields.at(1), 'bucket');
+    await tester.enterText(fields.at(2), 'region');
+    await tester.enterText(fields.at(5), '');
+    await tester.tap(find.text('保存'));
+    await tester.pump();
+    expect(controller.config!.s3Prefix, 'todo/');
+    await cleanup(tester);
+  });
+
+  testWidgets('密码眼睛切换明文', (tester) async {
+    await pumpSettings(tester);
+    TextField passField =
+        tester.widget<TextField>(find.byType(TextField).at(2));
+    expect(passField.obscureText, isTrue);
+    await tester.tap(find.byIcon(Icons.visibility_outlined));
+    await tester.pump();
+    passField = tester.widget<TextField>(find.byType(TextField).at(2));
+    expect(passField.obscureText, isFalse);
+    await cleanup(tester);
+  });
+
+  testWidgets('深色模式切换落库', (tester) async {
+    await pumpSettings(tester);
+    expect(appState.dark, isTrue);
+    await tester.tap(find.widgetWithText(SwitchListTile, '深色模式'));
+    await tester.pump();
+    expect(appState.dark, isFalse);
+    expect(store.metas[uiDarkSettingKey], '0');
+    await cleanup(tester);
+  });
+}

@@ -27,6 +27,21 @@ class SyncConfig {
   final bool s3PathStyle;
   final int retentionDays;
 
+  SyncConfig copyWith({String? webdavUrl, String? s3Prefix}) => SyncConfig(
+        backend: backend,
+        webdavUrl: webdavUrl ?? this.webdavUrl,
+        webdavUser: webdavUser,
+        webdavPass: webdavPass,
+        s3Endpoint: s3Endpoint,
+        s3Bucket: s3Bucket,
+        s3Region: s3Region,
+        s3AccessKey: s3AccessKey,
+        s3SecretKey: s3SecretKey,
+        s3Prefix: s3Prefix ?? this.s3Prefix,
+        s3PathStyle: s3PathStyle,
+        retentionDays: retentionDays,
+      );
+
   Map<String, Object?> toJson() => {
         'backend': backend,
         'webdavUrl': webdavUrl,
@@ -57,3 +72,31 @@ class SyncConfig {
         retentionDays: (json['retentionDays'] as num?)?.toInt() ?? 90,
       );
 }
+
+String normalizeWebdavUrl(String raw) {
+  final url = raw.trim();
+  if (url.isEmpty) {
+    return url;
+  }
+  final uri = Uri.tryParse(url);
+  if (uri == null || uri.scheme.isEmpty) {
+    return url;
+  }
+  if (uri.path.replaceAll('/', '').isNotEmpty) {
+    return url;
+  }
+  return uri.replace(path: '/todo/').toString();
+}
+
+String normalizeS3Prefix(String raw) {
+  final prefix = raw.trim();
+  if (prefix.isEmpty || RegExp(r'^/+$').hasMatch(prefix)) {
+    return 'todo/';
+  }
+  return prefix;
+}
+
+SyncConfig normalizeSyncConfig(SyncConfig c) => c.copyWith(
+      webdavUrl: normalizeWebdavUrl(c.webdavUrl),
+      s3Prefix: normalizeS3Prefix(c.s3Prefix),
+    );

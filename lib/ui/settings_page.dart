@@ -1,13 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../data/bg_theme.dart';
+import '../state/app_state.dart';
 import '../state/sync_config.dart';
 import '../state/sync_controller.dart';
+import 'brand_mark.dart';
+import 'shell_background.dart';
+import 'theme.dart';
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key, required this.controller});
+  const SettingsPage(
+      {super.key, required this.controller, required this.appState});
 
   final SyncController controller;
+  final AppState appState;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -26,7 +33,12 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _retention;
   late String _backend;
   late bool _pathStyle;
+  bool _webdavPassVisible = false;
+  bool _s3SkVisible = false;
   bool _saving = false;
+  String? _version;
+
+  AppState get app => widget.appState;
 
   @override
   void initState() {
@@ -44,6 +56,13 @@ class _SettingsPageState extends State<SettingsPage> {
     _s3Sk = TextEditingController(text: c?.s3SecretKey ?? '');
     _s3Prefix = TextEditingController(text: c?.s3Prefix ?? 'todo/');
     _retention = TextEditingController(text: '${c?.retentionDays ?? 90}');
+    rootBundle.loadString('pubspec.yaml').then((raw) {
+      final m = RegExp(r'^version:\s*([0-9]+\.[0-9]+\.[0-9]+)', multiLine: true)
+          .firstMatch(raw);
+      if (mounted && m != null) {
+        setState(() => _version = m.group(1));
+      }
+    });
   }
 
   @override
@@ -84,7 +103,7 @@ class _SettingsPageState extends State<SettingsPage> {
       return;
     }
     setState(() => _saving = true);
-    await widget.controller.saveConfig(SyncConfig(
+    final normalized = normalizeSyncConfig(SyncConfig(
       backend: _backend,
       webdavUrl: _webdavUrl.text.trim(),
       webdavUser: _webdavUser.text.trim(),
@@ -98,6 +117,9 @@ class _SettingsPageState extends State<SettingsPage> {
       s3PathStyle: _pathStyle,
       retentionDays: retention!,
     ));
+    _webdavUrl.text = normalized.webdavUrl;
+    _s3Prefix.text = normalized.s3Prefix;
+    await widget.controller.saveConfig(normalized);
     if (mounted) {
       Navigator.of(context).pop();
     }
@@ -111,68 +133,375 @@ class _SettingsPageState extends State<SettingsPage> {
             Navigator.of(context).maybePop(),
       },
       child: Scaffold(
-        appBar: AppBar(title: const Text('设置')),
-        body: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              DropdownButtonFormField<String>(
-                initialValue: _backend,
-                items: const [
-                  DropdownMenuItem(
-                      value: 'webdav', child: Text('WebDAV（坚果云等）')),
-                  DropdownMenuItem(
-                      value: 's3', child: Text('S3 兼容（OSS/MinIO/R2）')),
-                ],
-                onChanged: (v) => setState(() => _backend = v ?? 'webdav'),
-                decoration: const InputDecoration(labelText: '同步后端'),
-              ),
-              const SizedBox(height: 16),
-              if (_backend == 'webdav') ...[
-                _field(_webdavUrl,
-                    'WebDAV 地址（含目录，如 https://dav.jianguoyun.com/dav/todo/）'),
-                _field(_webdavUser, '账号'),
-                _field(_webdavPass, '密码', obscure: true),
-              ] else ...[
-                _field(_s3Endpoint,
-                    'Endpoint（如 https://oss-cn-beijing.aliyuncs.com）'),
-                _field(_s3Bucket, 'Bucket'),
-                _field(_s3Region, 'Region'),
-                _field(_s3Ak, 'AccessKey'),
-                _field(_s3Sk, 'SecretKey', obscure: true),
-                _field(_s3Prefix, '前缀（如 todo/）'),
-                SwitchListTile(
-                  value: _pathStyle,
-                  mouseCursor: WidgetStateMouseCursor.clickable,
-                  onChanged: (v) => setState(() => _pathStyle = v),
-                  title: const Text('path-style（MinIO 等自建）'),
-                ),
-              ],
-              _field(_retention, '保留天数（离线超窗自动重建）', number: true),
-              const SizedBox(height: 24),
-              FilledButton(
-                  onPressed: _saving ? null : _save,
-                  child: const Text('保存')),
-              const SizedBox(height: 16),
-              if (widget.controller.deviceId != null)
-                SelectableText('设备号：${widget.controller.deviceId}',
-                    style: Theme.of(context).textTheme.bodySmall),
-            ],
+        appBar: AppBar(
+          title: const Text('设置'),
+          leading: Semantics(
+            button: true,
+            label: '返回',
+            child: IconButton(
+              tooltip: '',
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const Icon(Icons.arrow_back),
+            ),
           ),
+        ),
+        body: SafeArea(
+          child: LayoutBuilder(builder: (context, constraints) {
+            final wide = constraints.maxWidth >= TLayout.wideBreakpoint;
+            final appearance = _appearanceCard();
+            final sync = _syncCard();
+            final about = _aboutCard();
+            final content = wide
+                ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(
+                        child: Column(children: [appearance, about])),
+                    const SizedBox(width: TSpacing.lg),
+                    Expanded(child: Column(children: [sync])),
+                  ])
+                : Column(children: [appearance, sync, about]);
+            return SingleChildScrollView(
+              padding: const EdgeInsets.all(TSpacing.lg),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                      maxWidth: wide ? 1040 : TLayout.formWidth),
+                  child: content,
+                ),
+              ),
+            );
+          }),
         ),
       ),
     );
   }
 
-  Widget _field(TextEditingController c, String label,
-      {bool obscure = false, bool number = false}) {
+  Widget _section(String title, List<Widget> children) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: TSpacing.lg),
+      child: Padding(
+        padding: const EdgeInsets.all(TSpacing.lg),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title,
+              style: Theme.of(context)
+                  .textTheme
+                  .titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w600)),
+          const SizedBox(height: TSpacing.md),
+          ...children,
+        ]),
+      ),
+    );
+  }
+
+  Widget _appearanceCard() {
+    return _section('外观', [
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        value: app.dark,
+        mouseCursor: WidgetStateMouseCursor.clickable,
+        onChanged: (v) => app.setDark(v),
+        title: const Text('深色模式'),
+      ),
+      _pickerRow('背景主题', app.theme?.name ?? '不使用', _pickBgTheme),
+      _pickerRow('背景范围', _scopeLabel(), _pickBgScope),
+      _pickerRow('背景形状', _shapesLabel(), _pickBgShapes),
+    ]);
+  }
+
+  String _scopeLabel() {
+    switch (app.scope) {
+      case AppState.bgScopeFull:
+        return '全部区域';
+      case AppState.bgScopeEmpty:
+        return '仅空态';
+      default:
+        return '栏间间隙';
+    }
+  }
+
+  String _shapesLabel() {
+    if (app.shapes.isEmpty) {
+      return '不使用';
+    }
+    if (app.shapes.length == shellBgShapeKinds.length) {
+      return '全部';
+    }
+    return '${app.shapes.length} 种';
+  }
+
+  Widget _pickerRow(String label, String value, VoidCallback onTap) {
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(vertical: TSpacing.sm),
+      child: Row(children: [
+        Expanded(child: Text(label)),
+        Text(value, style: TextStyle(color: scheme.onSurfaceVariant)),
+        const SizedBox(width: TSpacing.md),
+        OutlinedButton(onPressed: onTap, child: const Text('选择…')),
+      ]),
+    );
+  }
+
+  Future<void> _pickBgTheme() async {
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('背景主题'),
+          content: SizedBox(
+            width: 380,
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                _bgThemeOption(shellBgNone, '不使用', null),
+                for (final theme in shellBgThemes)
+                  _bgThemeOption(theme.id, theme.name, theme),
+                _bgThemeOption(shellBgRandom, '随机生成', app.randomTheme,
+                    hint: '点击换新，每次启动自动重随', onTap: () async {
+                  await app.randomize();
+                  setDialogState(() {});
+                }),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (picked != null) {
+      await app.setTheme(picked);
+    }
+  }
+
+  Widget _bgThemeOption(String id, String name, ShellBgTheme? theme,
+      {String? hint, VoidCallback? onTap}) {
+    final scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      mouseCursor: WidgetStateMouseCursor.clickable,
+      borderRadius: BorderRadius.circular(TRadius.sm),
+      onTap: onTap ?? () => Navigator.pop(context, id),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+            horizontal: TSpacing.sm, vertical: TSpacing.sm),
+        child: Row(children: [
+          Container(
+            width: 64,
+            height: 40,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: scheme.surface,
+              borderRadius: BorderRadius.circular(TRadius.sm),
+            ),
+            foregroundDecoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(TRadius.sm),
+              border: Border.all(color: scheme.outlineVariant),
+            ),
+            child: theme == null
+                ? (id == shellBgRandom
+                    ? Icon(Icons.casino_outlined,
+                        size: 18, color: scheme.onSurfaceVariant)
+                    : null)
+                : ShellBackground(theme: theme),
+          ),
+          const SizedBox(width: TSpacing.md),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(name),
+              if (hint != null)
+                Text(hint,
+                    style: TextStyle(
+                        fontSize: 12, color: scheme.onSurfaceVariant)),
+            ]),
+          ),
+          if (app.themeId == id)
+            Icon(Icons.check, size: 18, color: scheme.primary),
+        ]),
+      ),
+    );
+  }
+
+  Future<void> _pickBgScope() async {
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('背景范围'),
+        content: SizedBox(
+          width: 380,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final option in const [
+              (AppState.bgScopePane, '栏间间隙', '侧栏与卡片间隙透出，卡片保持实色'),
+              (AppState.bgScopeFull, '全部区域', '含卡片在内全部透出，图案极淡不影响阅读'),
+              (AppState.bgScopeEmpty, '仅空态', '仅没有任务时透出，其余全部实色'),
+            ])
+              _scopeOption(option.$1, option.$2, option.$3),
+          ]),
+        ),
+      ),
+    );
+    if (picked != null) {
+      await app.setScope(picked);
+    }
+  }
+
+  Widget _scopeOption(String id, String name, String hint) {
+    final scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      mouseCursor: WidgetStateMouseCursor.clickable,
+      borderRadius: BorderRadius.circular(TRadius.sm),
+      onTap: () => Navigator.pop(context, id),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+            horizontal: TSpacing.sm, vertical: TSpacing.sm),
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(name),
+              Text(hint,
+                  style:
+                      TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+            ]),
+          ),
+          if (app.scope == id)
+            Icon(Icons.check, size: 18, color: scheme.primary),
+        ]),
+      ),
+    );
+  }
+
+  Future<void> _pickBgShapes() async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('背景形状'),
+          content: SizedBox(
+            width: 380,
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                for (final kind in shellBgShapeKinds)
+                  CheckboxListTile(
+                    dense: true,
+                    value: app.shapes.contains(kind.id),
+                    mouseCursor: WidgetStateMouseCursor.clickable,
+                    title: Text(kind.name),
+                    onChanged: (v) async {
+                      final next = {...app.shapes};
+                      if (v == true) {
+                        next.add(kind.id);
+                      } else {
+                        next.remove(kind.id);
+                      }
+                      await app.setShapes(next);
+                      setDialogState(() {});
+                    },
+                  ),
+              ]),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('完成'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _syncCard() {
+    return _section('同步', [
+      DropdownButtonFormField<String>(
+        initialValue: _backend,
+        items: const [
+          DropdownMenuItem(value: 'webdav', child: Text('WebDAV')),
+          DropdownMenuItem(
+              value: 's3', child: Text('S3 兼容（OSS/MinIO/R2）')),
+        ],
+        onChanged: (v) => setState(() => _backend = v ?? 'webdav'),
+        decoration: const InputDecoration(labelText: '同步后端'),
+      ),
+      const SizedBox(height: TSpacing.lg),
+      if (_backend == 'webdav') ...[
+        _field(_webdavUrl,
+            'WebDAV 地址（含目录，如 https://dav.example.com/todo/）'),
+        _field(_webdavUser, '账号'),
+        _field(_webdavPass, '密码',
+            obscure: !_webdavPassVisible,
+            onToggleVisibility: () => setState(
+                () => _webdavPassVisible = !_webdavPassVisible)),
+      ] else ...[
+        _field(_s3Endpoint, 'Endpoint（如 https://oss.example.com）'),
+        _field(_s3Bucket, 'Bucket'),
+        _field(_s3Region, 'Region'),
+        _field(_s3Ak, 'AccessKey'),
+        _field(_s3Sk, 'SecretKey',
+            obscure: !_s3SkVisible,
+            onToggleVisibility: () =>
+                setState(() => _s3SkVisible = !_s3SkVisible)),
+        _field(_s3Prefix, '前缀（如 todo/）'),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          value: _pathStyle,
+          mouseCursor: WidgetStateMouseCursor.clickable,
+          onChanged: (v) => setState(() => _pathStyle = v),
+          title: const Text('path-style（MinIO 等自建）'),
+        ),
+      ],
+      _field(_retention, '保留天数（离线超窗自动重建）', number: true),
+      const SizedBox(height: TSpacing.lg),
+      SizedBox(
+        width: double.infinity,
+        child: FilledButton(
+            onPressed: _saving ? null : _save, child: const Text('保存')),
+      ),
+      const SizedBox(height: TSpacing.md),
+      if (widget.controller.deviceId != null)
+        SelectableText('设备号：${widget.controller.deviceId}',
+            style: Theme.of(context).textTheme.bodySmall),
+    ]);
+  }
+
+  Widget _aboutCard() {
+    final scheme = Theme.of(context).colorScheme;
+    return _section('关于', [
+      Row(children: [
+        const BrandMark(size: 56),
+        const SizedBox(width: TSpacing.lg),
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Todo',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          Text(_version == null ? '…' : 'v$_version',
+              style: TextStyle(color: scheme.onSurfaceVariant)),
+        ]),
+      ]),
+    ]);
+  }
+
+  Widget _field(TextEditingController c, String label,
+      {bool obscure = false,
+      bool number = false,
+      VoidCallback? onToggleVisibility}) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: TSpacing.md),
       child: TextField(
         controller: c,
         obscureText: obscure,
         keyboardType: number ? TextInputType.number : null,
-        decoration: InputDecoration(labelText: label),
+        decoration: InputDecoration(
+          labelText: label,
+          suffixIcon: onToggleVisibility == null
+              ? null
+              : Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  child: IconButton(
+                    tooltip: '',
+                    onPressed: onToggleVisibility,
+                    icon: Icon(obscure
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined),
+                  ),
+                ),
+        ),
       ),
     );
   }

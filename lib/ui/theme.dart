@@ -28,6 +28,59 @@ class TMotion {
   static const Curve curve = Curves.easeOutCubic;
 }
 
+class TColors {
+  static const paperDark = Color(0xFF111113);
+  static const surfaceDark = Color(0xFF17171A);
+  static const surfaceAltDark = Color(0xFF1E1E23);
+  static const fieldDark = Color(0xFF1F1F25);
+  static const inkDark = Color(0xFFD9D6CF);
+  static const inkMutedDark = Color(0xFFABA8A2);
+  static const hairlineDark = Color(0xFF26262C);
+  static const strongDark = Color(0xFF34343B);
+  static const accentDark = Color(0xFF5EC9BC);
+  static const onAccentDark = Color(0xFF10201D);
+  static const dangerDark = Color(0xFFF87171);
+
+  static const paperLight = Color(0xFFF6F4F0);
+  static const surfaceLight = Color(0xFFFDFCFA);
+  static const surfaceAltLight = Color(0xFFEFECE6);
+  static const fieldLight = Color(0xFFF6F3EE);
+  static const inkLight = Color(0xFF1C1917);
+  static const inkMutedLight = Color(0xFF57534E);
+  static const hairlineLight = Color(0xFFE7E2D9);
+  static const strongLight = Color(0xFFD9D2C4);
+  static const accentLight = Color(0xFF2F7E74);
+  static const onAccentLight = Color(0xFFFFFFFF);
+  static const dangerLight = Color(0xFFDC2626);
+}
+
+double contrastRatio(Color a, Color b) {
+  final la = a.computeLuminance();
+  final lb = b.computeLuminance();
+  return (la > lb ? la + 0.05 : lb + 0.05) /
+      (la > lb ? lb + 0.05 : la + 0.05);
+}
+
+Color readableOn(Color color, Color background, {double ratio = 4.5}) {
+  if (contrastRatio(color, background) >= ratio) {
+    return color;
+  }
+  final target = background.computeLuminance() < 0.5
+      ? const Color(0xFFFFFFFF)
+      : const Color(0xFF000000);
+  var lo = 0.0;
+  var hi = 1.0;
+  for (var i = 0; i < 24; i++) {
+    final mid = (lo + hi) / 2;
+    if (contrastRatio(Color.lerp(color, target, mid)!, background) >= ratio) {
+      hi = mid;
+    } else {
+      lo = mid;
+    }
+  }
+  return Color.lerp(color, target, hi)!;
+}
+
 const List<String> cjkFallback = [
   'PingFang SC',
   'Hiragino Sans GB',
@@ -37,9 +90,48 @@ const List<String> cjkFallback = [
   'sans-serif',
 ];
 
-ThemeData buildTodoTheme() {
-  final scheme = ColorScheme.fromSeed(
-      seedColor: Colors.teal, brightness: Brightness.dark);
+ThemeData buildTodoTheme({bool dark = true}) {
+  final scheme = dark
+      ? const ColorScheme(
+          brightness: Brightness.dark,
+          primary: TColors.accentDark,
+          onPrimary: TColors.onAccentDark,
+          primaryContainer: Color(0xFF1C3A36),
+          onPrimaryContainer: Color(0xFF9FE2D8),
+          secondary: TColors.accentDark,
+          onSecondary: TColors.onAccentDark,
+          error: TColors.dangerDark,
+          onError: TColors.onAccentDark,
+          surface: TColors.paperDark,
+          onSurface: TColors.inkDark,
+          onSurfaceVariant: TColors.inkMutedDark,
+          surfaceContainerLow: TColors.surfaceDark,
+          surfaceContainer: TColors.surfaceAltDark,
+          surfaceContainerHigh: TColors.surfaceAltDark,
+          surfaceContainerHighest: TColors.fieldDark,
+          outline: TColors.strongDark,
+          outlineVariant: TColors.hairlineDark,
+        )
+      : const ColorScheme(
+          brightness: Brightness.light,
+          primary: TColors.accentLight,
+          onPrimary: TColors.onAccentLight,
+          primaryContainer: Color(0xFFDCEFEA),
+          onPrimaryContainer: Color(0xFF1D4F47),
+          secondary: TColors.accentLight,
+          onSecondary: TColors.onAccentLight,
+          error: TColors.dangerLight,
+          onError: TColors.onAccentLight,
+          surface: TColors.paperLight,
+          onSurface: TColors.inkLight,
+          onSurfaceVariant: TColors.inkMutedLight,
+          surfaceContainerLow: TColors.surfaceLight,
+          surfaceContainer: TColors.surfaceAltLight,
+          surfaceContainerHigh: TColors.surfaceAltLight,
+          surfaceContainerHighest: TColors.fieldLight,
+          outline: TColors.strongLight,
+          outlineVariant: TColors.hairlineLight,
+        );
   final base = ThemeData(colorScheme: scheme, useMaterial3: true);
   final text = base.textTheme
       .apply(fontFamilyFallback: cjkFallback)
@@ -51,6 +143,13 @@ ThemeData buildTodoTheme() {
       );
   return base.copyWith(
     textTheme: text,
+    scaffoldBackgroundColor: scheme.surface,
+    appBarTheme: const AppBarTheme(
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+    ),
     iconButtonTheme: const IconButtonThemeData(
       style: ButtonStyle(mouseCursor: WidgetStateMouseCursor.clickable),
     ),
@@ -58,6 +157,9 @@ ThemeData buildTodoTheme() {
       style: ButtonStyle(mouseCursor: WidgetStateMouseCursor.clickable),
     ),
     textButtonTheme: const TextButtonThemeData(
+      style: ButtonStyle(mouseCursor: WidgetStateMouseCursor.clickable),
+    ),
+    outlinedButtonTheme: const OutlinedButtonThemeData(
       style: ButtonStyle(mouseCursor: WidgetStateMouseCursor.clickable),
     ),
     cardTheme: CardThemeData(
@@ -72,14 +174,20 @@ ThemeData buildTodoTheme() {
       shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(TRadius.md)),
     ),
+    drawerTheme: DrawerThemeData(backgroundColor: scheme.surfaceContainerLow),
+    dialogTheme: DialogThemeData(
+      backgroundColor: scheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(TRadius.lg)),
+    ),
     inputDecorationTheme: InputDecorationTheme(
       border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(TRadius.sm)),
       isDense: true,
     ),
-    dialogTheme: DialogThemeData(
-      shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(TRadius.lg)),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: scheme.surfaceContainerHighest,
+      contentTextStyle: TextStyle(color: scheme.onSurface),
     ),
   );
 }

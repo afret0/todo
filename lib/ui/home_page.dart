@@ -4,18 +4,25 @@ import 'package:flutter/services.dart';
 
 import '../data/db.dart';
 import '../data/todo_service.dart';
+import '../state/app_state.dart';
 import '../state/sync_controller.dart';
+import 'brand_mark.dart';
 import 'format.dart';
 import 'settings_page.dart';
+import 'shell_background.dart';
 import 'task_detail_page.dart';
 import 'theme.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage(
-      {super.key, required this.controller, required this.service});
+      {super.key,
+      required this.controller,
+      required this.service,
+      required this.appState});
 
   final SyncController controller;
   final TodoService service;
+  final AppState appState;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -80,7 +87,8 @@ class _HomePageState extends State<HomePage> {
 
   void _openSettings() {
     Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => SettingsPage(controller: widget.controller)));
+        builder: (_) => SettingsPage(
+            controller: widget.controller, appState: widget.appState)));
   }
 
   void _openDetail(String taskId) {
@@ -206,7 +214,9 @@ class _HomePageState extends State<HomePage> {
       child: Material(
         color: selected
             ? scheme.primary.withValues(alpha: 0.18)
-            : scheme.surfaceContainerLow,
+            : widget.appState.sidebarOpaque
+                ? scheme.surfaceContainerLow
+                : Colors.transparent,
         borderRadius: BorderRadius.circular(TRadius.md),
         child: InkWell(
           mouseCursor: WidgetStateMouseCursor.clickable,
@@ -245,14 +255,30 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _sidebar() {
+    final scheme = Theme.of(context).colorScheme;
     return StreamBuilder<List<TaskListRow>>(
       stream: service.watchLists(),
       builder: (context, snap) {
         final lists = snap.data ?? const [];
-        return ListView(
-          padding: const EdgeInsets.symmetric(vertical: TSpacing.sm),
-          children: [
-            for (final (key, label, icon) in _smartViews)
+        return ColoredBox(
+          color: widget.appState.sidebarOpaque
+              ? scheme.surface
+              : Colors.transparent,
+          child: ListView(
+            padding: const EdgeInsets.symmetric(vertical: TSpacing.sm),
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(
+                    TSpacing.lg, TSpacing.sm, TSpacing.lg, TSpacing.md),
+                child: Row(children: [
+                  BrandMark(size: 28),
+                  SizedBox(width: TSpacing.md),
+                  Text('Todo',
+                      style: TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w600)),
+                ]),
+              ),
+              for (final (key, label, icon) in _smartViews)
               _navTile(
                 icon: icon,
                 label: label,
@@ -283,7 +309,8 @@ class _HomePageState extends State<HomePage> {
                 label: '新建清单',
                 selected: false,
                 onTap: _newList),
-          ],
+            ],
+          ),
         );
       },
     );
@@ -299,10 +326,10 @@ class _HomePageState extends State<HomePage> {
         borderRadius: BorderRadius.circular(TRadius.sm),
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(icon, size: 12, color: scheme.onSurfaceVariant),
+        Icon(icon, size: 14, color: scheme.onSurfaceVariant),
         const SizedBox(width: TSpacing.xs),
         Text(label,
-            style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
       ]),
     );
   }
@@ -312,6 +339,9 @@ class _HomePageState extends State<HomePage> {
     final completed = t.completedAt != null;
     final card = Card(
       key: ValueKey('task-${t.id}'),
+      color: widget.appState.cardOpaque
+          ? scheme.surfaceContainerLow
+          : Colors.transparent,
       child: InkWell(
         mouseCursor: WidgetStateMouseCursor.clickable,
         borderRadius: BorderRadius.circular(TRadius.md),
@@ -402,7 +432,12 @@ class _HomePageState extends State<HomePage> {
         final active = tasks.where((t) => t.completedAt == null).toList();
         final completed =
             tasks.where((t) => t.completedAt != null).toList();
-        return Column(children: [
+        final scheme = Theme.of(context).colorScheme;
+        return ColoredBox(
+          color: widget.appState.paneOpaque(tasks.isNotEmpty)
+              ? scheme.surface
+              : Colors.transparent,
+          child: Column(children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(
                 TSpacing.lg, TSpacing.lg, TSpacing.lg, TSpacing.sm),
@@ -429,9 +464,23 @@ class _HomePageState extends State<HomePage> {
               padding: const EdgeInsets.only(bottom: TSpacing.lg),
               children: [
                 if (active.isEmpty && completed.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(TSpacing.xl),
-                    child: Center(child: Text('暂无任务')),
+                  Padding(
+                    padding: const EdgeInsets.all(TSpacing.xxl),
+                    child: Center(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.check_circle_outline,
+                            size: 40, color: scheme.onSurfaceVariant),
+                        const SizedBox(height: TSpacing.md),
+                        Text('暂无任务',
+                            style:
+                                TextStyle(color: scheme.onSurfaceVariant)),
+                        const SizedBox(height: TSpacing.xs),
+                        Text('在上方输入框添加第一条任务',
+                            style: TextStyle(
+                                fontSize: 12,
+                                color: scheme.onSurfaceVariant)),
+                      ]),
+                    ),
                   ),
                 if (reorderable)
                   ReorderableListView(
@@ -482,7 +531,8 @@ class _HomePageState extends State<HomePage> {
               ],
             ),
           ),
-        ]);
+          ]),
+        );
       },
     );
   }
@@ -503,12 +553,15 @@ class _HomePageState extends State<HomePage> {
     return CallbackShortcuts(
       bindings: bindings,
       child: ListenableBuilder(
-        listenable: widget.controller,
+        listenable: Listenable.merge([widget.controller, widget.appState]),
         builder: (context, _) {
           final syncing = widget.controller.syncing;
+          final appState = widget.appState;
           return LayoutBuilder(builder: (context, constraints) {
             final wide = constraints.maxWidth >= TLayout.wideBreakpoint;
-            return Scaffold(
+            final scaffold = Scaffold(
+              backgroundColor:
+                  appState.bgActive ? Colors.transparent : null,
               appBar: AppBar(
                 title: _view == 'list'
                     ? StreamBuilder<TaskListRow?>(
@@ -556,6 +609,15 @@ class _HomePageState extends State<HomePage> {
                     : _taskPane(),
               ),
             );
+            return appState.bgActive
+                ? Stack(fit: StackFit.expand, children: [
+                    Positioned.fill(
+                      child: ShellBackground(
+                          theme: appState.theme, enabled: appState.shapes),
+                    ),
+                    scaffold,
+                  ])
+                : scaffold;
           });
         },
       ),

@@ -4,6 +4,7 @@ import 'core/app_log.dart';
 import 'data/db_open.dart';
 import 'data/drift_store.dart';
 import 'data/todo_service.dart';
+import 'state/app_state.dart';
 import 'state/sync_controller.dart';
 import 'ui/home_page.dart';
 import 'ui/theme.dart';
@@ -15,13 +16,16 @@ Future<void> main() async {
     final store = DriftSyncStore(db);
     final controller = SyncController(store: store);
     await controller.init();
+    final appState = AppState(store);
+    await appState.init();
     final service = TodoService(
         db: db,
         store: store,
         deviceId: controller.deviceId!,
         onChanged: controller.markLocalChanged);
     await service.seedDefaultList();
-    runApp(TodoApp(controller: controller, service: service));
+    runApp(TodoApp(
+        controller: controller, service: service, appState: appState));
   } catch (err) {
     logError('fail, 启动失败, err: $err');
     runApp(StartupErrorApp(message: '$err'));
@@ -29,18 +33,29 @@ Future<void> main() async {
 }
 
 class TodoApp extends StatelessWidget {
-  const TodoApp({super.key, required this.controller, required this.service});
+  const TodoApp(
+      {super.key,
+      required this.controller,
+      required this.service,
+      required this.appState});
 
   final SyncController controller;
   final TodoService service;
+  final AppState appState;
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Todo',
-      debugShowCheckedModeBanner: false,
-      theme: buildTodoTheme(),
-      home: HomePage(controller: controller, service: service),
+    return ListenableBuilder(
+      listenable: appState,
+      builder: (context, _) => MaterialApp(
+        title: 'Todo',
+        debugShowCheckedModeBanner: false,
+        theme: buildTodoTheme(dark: false),
+        darkTheme: buildTodoTheme(dark: true),
+        themeMode: appState.dark ? ThemeMode.dark : ThemeMode.light,
+        home: HomePage(
+            controller: controller, service: service, appState: appState),
+      ),
     );
   }
 }

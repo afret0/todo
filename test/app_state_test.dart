@@ -1,0 +1,158 @@
+import 'dart:math';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:todo/data/bg_theme.dart';
+import 'package:todo/state/app_state.dart';
+
+import 'helpers/memory_store.dart';
+
+void main() {
+  late MemorySyncStore store;
+  late AppState app;
+
+  setUp(() {
+    store = MemorySyncStore();
+    app = AppState(store);
+  });
+
+  tearDown(() => app.dispose());
+
+  Future<AppState> fresh() async {
+    final next = AppState(store);
+    addTearDown(next.dispose);
+    await next.init();
+    return next;
+  }
+
+  test('缺省暗色且缺省随机背景落库全部区域全部形状', () async {
+    await app.init();
+    expect(app.dark, isTrue);
+    expect(app.themeId, shellBgRandom);
+    expect(app.theme, isNotNull);
+    expect(app.scope, AppState.bgScopeFull);
+    expect(app.shapes, shellBgAllShapeIds.toSet());
+    expect(app.bgActive, isTrue);
+    expect(store.metas[bgThemeSettingKey], shellBgRandom);
+    expect(store.metas[bgRandomSettingKey], encodeShellBgTheme(app.theme!));
+  });
+
+  test('缺省随机每次启动重随', () async {
+    await app.init();
+    final first = encodeShellBgTheme(app.theme!);
+    final next = await fresh();
+    expect(next.themeId, shellBgRandom);
+    expect(encodeShellBgTheme(next.theme!), isNot(first));
+  });
+
+  test('明暗切换落库且重启保留', () async {
+    await app.init();
+    await app.setDark(false);
+    expect(app.dark, isFalse);
+    expect(store.metas[uiDarkSettingKey], '0');
+    expect((await fresh()).dark, isFalse);
+    await app.setDark(true);
+    expect((await fresh()).dark, isTrue);
+  });
+
+  test('非法明暗存量回退默认暗色', () async {
+    store.metas[uiDarkSettingKey] = 'bogus';
+    await app.init();
+    expect(app.dark, isTrue);
+  });
+
+  test('固定主题与不使用重启保留且不重随', () async {
+    await app.init();
+    await app.setTheme(shellBgIndigo);
+    final fixed = await fresh();
+    expect(fixed.themeId, shellBgIndigo);
+    expect(fixed.randomTheme, isNull);
+    await fixed.setTheme(shellBgNone);
+    final none = await fresh();
+    expect(none.themeId, shellBgNone);
+    expect(none.bgActive, isFalse);
+    expect(none.sidebarOpaque, isTrue);
+    expect(none.cardOpaque, isTrue);
+  });
+
+  test('未知主题不写入且非法存量回退默认随机', () async {
+    await app.init();
+    await app.setTheme('bogus');
+    expect(app.themeId, shellBgRandom);
+    store.metas[bgThemeSettingKey] = 'bogus';
+    final next = await fresh();
+    expect(next.themeId, shellBgRandom);
+    expect(next.theme, isNotNull);
+  });
+
+  test('随机生成落库且重启重随', () async {
+    await app.init();
+    await app.randomize(rng: Random(7));
+    expect(store.metas[bgRandomSettingKey], encodeShellBgTheme(app.theme!));
+    final next = await fresh();
+    expect(encodeShellBgTheme(next.theme!),
+        isNot(encodeShellBgTheme(app.theme!)));
+  });
+
+  test('随机连刷替换旧结果且切走固定后可切回', () async {
+    await app.init();
+    await app.randomize(rng: Random(7));
+    final first = encodeShellBgTheme(app.theme!);
+    await app.randomize(rng: Random(8));
+    final second = encodeShellBgTheme(app.theme!);
+    expect(second, isNot(first));
+    await app.setTheme(shellBgIndigo);
+    await app.setTheme(shellBgRandom);
+    expect(encodeShellBgTheme(app.theme!), second);
+  });
+
+  test('范围切换落库且非法存量回退默认', () async {
+    await app.init();
+    await app.setScope(AppState.bgScopePane);
+    expect(store.metas[bgScopeSettingKey], AppState.bgScopePane);
+    expect((await fresh()).scope, AppState.bgScopePane);
+    await app.setScope('bogus');
+    expect(app.scope, AppState.bgScopePane);
+    store.metas[bgScopeSettingKey] = 'bogus';
+    expect((await fresh()).scope, AppState.bgScopeFull);
+  });
+
+  test('形状勾选落库全不选为素纸底且重启保留', () async {
+    await app.init();
+    await app.setShapes({'blob', 'tri'});
+    expect(store.metas[bgShapesSettingKey], 'blob,tri');
+    expect((await fresh()).shapes, {'blob', 'tri'});
+    await app.setShapes(<String>{});
+    expect(store.metas[bgShapesSettingKey], '');
+    final next = await fresh();
+    expect(next.shapes, isEmpty);
+    expect(next.bgActive, isTrue);
+  });
+
+  test('非法形状存量回退全部且未知标识被过滤', () async {
+    await app.init();
+    store.metas[bgShapesSettingKey] = 'bogus,tri';
+    expect((await fresh()).shapes, shellBgAllShapeIds.toSet());
+    await app.setShapes({'blob', 'bogus'});
+    expect(app.shapes, {'blob'});
+    expect(store.metas[bgShapesSettingKey], 'blob');
+  });
+
+  test('透出判定随范围变化', () async {
+    await app.init();
+    expect(app.sidebarOpaque, isFalse);
+    expect(app.paneOpaque(true), isFalse);
+    expect(app.paneOpaque(false), isFalse);
+    expect(app.cardOpaque, isFalse);
+
+    await app.setScope(AppState.bgScopePane);
+    expect(app.sidebarOpaque, isFalse);
+    expect(app.paneOpaque(true), isFalse);
+    expect(app.cardOpaque, isTrue);
+
+    await app.setScope(AppState.bgScopeEmpty);
+    expect(app.sidebarOpaque, isTrue);
+    expect(app.paneOpaque(true), isTrue);
+    expect(app.paneOpaque(false), isFalse);
+    expect(app.cardOpaque, isTrue);
+  });
+}

@@ -5,10 +5,12 @@ import 'package:todo/data/db.dart';
 import 'package:todo/data/drift_store.dart';
 import 'package:todo/data/todo_service.dart';
 import 'package:todo/main.dart';
+import 'package:todo/state/app_state.dart';
 import 'package:todo/state/sync_config.dart';
 import 'package:todo/state/sync_controller.dart';
 import 'package:todo/sync/layout.dart';
 import 'package:todo/sync/record.dart';
+import 'package:todo/ui/shell_background.dart';
 
 import 'helpers/fake_backend.dart';
 
@@ -17,9 +19,11 @@ void main() {
     final db = AppDb(NativeDatabase.memory());
     final store = DriftSyncStore(db);
     final controller = SyncController(store: store);
+    final appState = AppState(store);
     late TodoService service;
     await tester.runAsync(() async {
       await controller.init();
+      await appState.init();
       service = TodoService(
           db: db,
           store: store,
@@ -27,8 +31,8 @@ void main() {
           onChanged: controller.markLocalChanged);
       await service.seedDefaultList();
     });
-    await tester.pumpWidget(
-        TodoApp(controller: controller, service: service));
+    await tester.pumpWidget(TodoApp(
+        controller: controller, service: service, appState: appState));
     await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump();
@@ -39,6 +43,7 @@ void main() {
     expect(find.text('我的一天'), findsOneWidget);
 
     controller.dispose();
+    appState.dispose();
     await tester.pump(const Duration(milliseconds: 20));
     await tester.runAsync(() => db.close());
   });
@@ -61,9 +66,11 @@ void main() {
     final store = DriftSyncStore(db);
     final controller = SyncController(
         store: store, backendFactory: (_) => backend);
+    final appState = AppState(store);
     late TodoService service;
     await tester.runAsync(() async {
       await controller.init();
+      await appState.init();
       service = TodoService(
           db: db,
           store: store,
@@ -73,8 +80,8 @@ void main() {
       await controller.saveConfig(const SyncConfig(
           backend: 'webdav', webdavUrl: 'https://dav.example.com/todo/'));
     });
-    await tester.pumpWidget(
-        TodoApp(controller: controller, service: service));
+    await tester.pumpWidget(TodoApp(
+        controller: controller, service: service, appState: appState));
     await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump();
@@ -93,6 +100,7 @@ void main() {
     expect(find.textContaining('↓1'), findsOneWidget);
 
     controller.dispose();
+    appState.dispose();
     await tester.pump(const Duration(milliseconds: 20));
     await tester.runAsync(() => db.close());
   });
@@ -101,9 +109,11 @@ void main() {
     final db = AppDb(NativeDatabase.memory());
     final store = DriftSyncStore(db);
     final controller = SyncController(store: store);
+    final appState = AppState(store);
     late TodoService service;
     await tester.runAsync(() async {
       await controller.init();
+      await appState.init();
       service = TodoService(
           db: db,
           store: store,
@@ -111,13 +121,13 @@ void main() {
           onChanged: controller.markLocalChanged);
       await service.seedDefaultList();
     });
-    await tester.pumpWidget(
-        TodoApp(controller: controller, service: service));
+    await tester.pumpWidget(TodoApp(
+        controller: controller, service: service, appState: appState));
     await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump();
 
-    await tester.enterText(find.byType(TextField), '买牛奶');
+    await tester.enterText(find.byType(TextField).first, '买牛奶');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)));
@@ -131,6 +141,43 @@ void main() {
     expect(find.text('已完成 (1)'), findsOneWidget);
 
     controller.dispose();
+    appState.dispose();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(() => db.close());
+  });
+
+  testWidgets('缺省随机背景透出且卡片透明', (tester) async {
+    final db = AppDb(NativeDatabase.memory());
+    final store = DriftSyncStore(db);
+    final controller = SyncController(store: store);
+    final appState = AppState(store);
+    late TodoService service;
+    await tester.runAsync(() async {
+      await controller.init();
+      await appState.init();
+      service = TodoService(
+          db: db,
+          store: store,
+          deviceId: controller.deviceId!,
+          onChanged: controller.markLocalChanged);
+      await service.seedDefaultList();
+      await service.addTask(
+          listId: TodoService.defaultListId, title: '背景任务', myDay: true);
+    });
+    await tester.pumpWidget(TodoApp(
+        controller: controller, service: service, appState: appState));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+
+    expect(appState.bgActive, isTrue);
+    expect(appState.cardOpaque, isFalse);
+    expect(find.byType(ShellBackground), findsOneWidget);
+    final card = tester.widget<Card>(find.byType(Card).first);
+    expect(card.color, Colors.transparent);
+
+    controller.dispose();
+    appState.dispose();
     await tester.pump(const Duration(milliseconds: 20));
     await tester.runAsync(() => db.close());
   });
