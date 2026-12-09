@@ -11,10 +11,45 @@ import 'package:todo/state/sync_controller.dart';
 import 'package:todo/sync/layout.dart';
 import 'package:todo/sync/record.dart';
 import 'package:todo/ui/shell_background.dart';
+import 'package:todo/ui/theme.dart';
 
 import 'helpers/fake_backend.dart';
 
 void main() {
+  testWidgets('顶栏动作按钮距窗口右缘不小于 TSpacing.sm', (tester) async {
+    final db = AppDb(NativeDatabase.memory());
+    final store = DriftSyncStore(db);
+    final controller = SyncController(store: store);
+    final appState = AppState(store);
+    late TodoService service;
+    await tester.runAsync(() async {
+      await controller.init();
+      await appState.init();
+      service = TodoService(
+          db: db,
+          store: store,
+          deviceId: controller.deviceId!,
+          onChanged: controller.markLocalChanged);
+      await service.seedDefaultList();
+    });
+    await tester.pumpWidget(TodoApp(
+        controller: controller, service: service, appState: appState));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+
+    final gap = tester.getSize(find.byType(TodoApp)).width -
+        tester
+            .getRect(find.widgetWithIcon(IconButton, Icons.settings_outlined))
+            .right;
+    expect(gap, greaterThanOrEqualTo(TSpacing.sm));
+
+    controller.dispose();
+    appState.dispose();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(() => db.close());
+  });
+
   testWidgets('未配置时同步按钮禁用', (tester) async {
     final db = AppDb(NativeDatabase.memory());
     final store = DriftSyncStore(db);
