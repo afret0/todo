@@ -65,6 +65,22 @@ void main() {
     await cleanup(tester);
   });
 
+  testWidgets('远端丢失保护缺省开, 关闭保存落库', (tester) async {
+    await pumpSettings(tester);
+    final tile = find.widgetWithText(SwitchListTile, '远端丢失保护');
+    expect(tester.widget<SwitchListTile>(tile).value, isTrue);
+    await tester.ensureVisible(tile);
+    await tester.tap(tile);
+    await tester.pump();
+    await tester.enterText(
+        find.byType(TextField).at(0), 'https://dav.example.com');
+    await tester.ensureVisible(find.text('保存'));
+    await tester.tap(find.text('保存'));
+    await tester.pump();
+    expect(controller.config!.lossProtect, isFalse);
+    await cleanup(tester);
+  });
+
   testWidgets('密码眼睛切换明文', (tester) async {
     await pumpSettings(tester);
     TextField passField =

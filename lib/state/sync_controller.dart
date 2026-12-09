@@ -104,6 +104,7 @@ class SyncController extends ChangeNotifier {
       backend: _backendFactory(c),
       deviceId: deviceId!,
       retentionDays: c.retentionDays,
+      lossProtect: c.lossProtect,
     );
   }
 

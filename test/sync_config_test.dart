@@ -44,4 +44,14 @@ void main() {
     expect(c.webdavUrl, 'https://dav.example.com/todo/');
     expect(c.s3Prefix, 'todo/');
   });
+
+  test('远端丢失保护缺省开, 旧配置无字段视为开, JSON 往返保留关', () {
+    const c = SyncConfig(backend: 'webdav');
+    expect(c.lossProtect, isTrue);
+    final legacy = SyncConfig.fromJson({'backend': 'webdav'});
+    expect(legacy.lossProtect, isTrue);
+    const off = SyncConfig(backend: 's3', lossProtect: false);
+    final round = SyncConfig.fromJson(off.toJson());
+    expect(round.lossProtect, isFalse);
+  });
 }

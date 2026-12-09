@@ -459,4 +459,82 @@ void main() {
     expect(store.records.keys.toSet(), {'task/mirror', 'task/pending'});
     expect(await store.consumedSeq('dev-b'), 1);
   });
+
+  test('重建先取齐远端再清库: baseline 缺失中断不清本地', () async {
+    final backend = FakeBackend();
+    backend.objects[SyncLayout.baselineKey('dev-b', 1)] =
+        SyncLayout.encodeBaseline([rec('t1', 100, 'dev-b')], 100);
+    backend.objects[SyncLayout.headKey('dev-b')] =
+        SyncLayout.encodeHead(const SyncHead(latestSeq: 1, baselineSeq: 1));
+    backend.hidden.add(SyncLayout.baselineKey('dev-b', 1));
+    final store = MemorySyncStore();
+    await store.upsert(rec('mirror', 100, 'dev-b'));
+    await store.upsert(rec('pending', 200, 'dev-a'));
+    final engine = SyncEngine(
+        store: store, backend: backend, deviceId: 'dev-a', nowMs: () => now);
+
+    await expectLater(engine.bootstrap(trigger: '离线超窗'),
+        throwsA(isA<SyncBackendException>()));
+    expect(store.records.keys.toSet(), {'task/mirror', 'task/pending'});
+  });
+
+  test('重建先取齐远端再清库: 段缺失中断不清本地', () async {
+    final backend = FakeBackend();
+    seedSegment(backend, 'dev-b', 1, [rec('t1', 100, 'dev-b')]);
+    backend.objects[SyncLayout.segmentKey('dev-b', 2)] =
+        SyncLayout.encodeSegment([rec('t2', 200, 'dev-b')]);
+    backend.objects[SyncLayout.headKey('dev-b')] =
+        SyncLayout.encodeHead(const SyncHead(latestSeq: 2));
+    backend.hidden.add(SyncLayout.segmentKey('dev-b', 2));
+    final store = MemorySyncStore();
+    await store.upsert(rec('mirror', 100, 'dev-b'));
+    await store.upsert(rec('pending', 200, 'dev-a'));
+    final engine = SyncEngine(
+        store: store, backend: backend, deviceId: 'dev-a', nowMs: () => now);
+
+    await expectLater(engine.bootstrap(trigger: '段404'),
+        throwsA(isA<SyncBackendException>()));
+    expect(store.records.keys.toSet(), {'task/mirror', 'task/pending'});
+  });
+
+  test('保护开启: head 在但远端记录为空不重建保留本地', () async {
+    final backend = FakeBackend();
+    backend.objects[SyncLayout.baselineKey('dev-b', 1)] =
+        SyncLayout.encodeBaseline([], 100);
+    backend.objects[SyncLayout.headKey('dev-b')] =
+        SyncLayout.encodeHead(const SyncHead(latestSeq: 1, baselineSeq: 1));
+    final store = MemorySyncStore();
+    await store.upsert(rec('mirror', 100, 'dev-b'));
+    await store.upsert(rec('pending', 200, 'dev-a'));
+    final engine = SyncEngine(
+        store: store, backend: backend, deviceId: 'dev-a', nowMs: () => now);
+    expect(engine.lossProtect, isTrue);
+
+    await engine.bootstrap(trigger: '离线超窗');
+
+    expect(store.records.keys.toSet(), {'task/mirror', 'task/pending'});
+    expect(await store.consumedSeq('dev-b'), 0);
+  });
+
+  test('保护关闭: 空远端重建清空他设备镜像保留本机待推', () async {
+    final backend = FakeBackend();
+    backend.objects[SyncLayout.baselineKey('dev-b', 1)] =
+        SyncLayout.encodeBaseline([], 100);
+    backend.objects[SyncLayout.headKey('dev-b')] =
+        SyncLayout.encodeHead(const SyncHead(latestSeq: 1, baselineSeq: 1));
+    final store = MemorySyncStore();
+    await store.upsert(rec('mirror', 100, 'dev-b'));
+    await store.upsert(rec('pending', 200, 'dev-a'));
+    final engine = SyncEngine(
+        store: store,
+        backend: backend,
+        deviceId: 'dev-a',
+        nowMs: () => now,
+        lossProtect: false);
+
+    await engine.bootstrap(trigger: '离线超窗');
+
+    expect(store.records.keys.toSet(), {'task/pending'});
+    expect(await store.consumedSeq('dev-b'), 1);
+  });
 }

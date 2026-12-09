@@ -20,6 +20,7 @@ class SyncEngine {
     required this.deviceId,
     int Function()? nowMs,
     this.retentionDays = 90,
+    this.lossProtect = true,
     this.pushBatchLimit = 500,
   }) : _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
 
@@ -28,6 +29,7 @@ class SyncEngine {
   final String deviceId;
   final int Function() _nowMs;
   int retentionDays;
+  bool lossProtect;
   final int pushBatchLimit;
 
   static const int compactIntervalMs = 24 * 3600 * 1000;
@@ -186,11 +188,12 @@ class SyncEngine {
           'trigger: $trigger, remoteIds: ${remoteIds.length}');
       return;
     }
-    await store.clearRecords();
-    var rebuilt = 0;
+    final gathered = <String, List<SyncRecord>>{};
+    var remoteCount = 0;
     for (final entry in heads.entries) {
       final id = entry.key;
       final head = entry.value;
+      final records = <SyncRecord>[];
       if (head.baselineSeq > 0) {
         final base =
             await backend.get(SyncLayout.baselineKey(id, head.baselineSeq));
@@ -198,7 +201,7 @@ class SyncEngine {
           throw SyncBackendException(
               'baseline missing, device: $id, seq: ${head.baselineSeq}');
         }
-        rebuilt += await _apply(SyncLayout.decodeBaseline(base));
+        records.addAll(SyncLayout.decodeBaseline(base));
       }
       for (var seq = head.baselineSeq + 1; seq <= head.latestSeq; seq++) {
         final body = await backend.get(SyncLayout.segmentKey(id, seq));
@@ -206,9 +209,21 @@ class SyncEngine {
           throw SyncBackendException(
               'bootstrap segment missing, device: $id, seq: $seq');
         }
-        rebuilt += await _apply(SyncLayout.decodeSegment(body));
+        records.addAll(SyncLayout.decodeSegment(body));
       }
-      await store.setConsumedSeq(id, head.latestSeq);
+      gathered[id] = records;
+      remoteCount += records.length;
+    }
+    if (lossProtect && remoteCount == 0) {
+      logInfo('skip, 远端 head 在但记录为空, 保护开启不重建保留本地, '
+          'trigger: $trigger, heads: ${heads.length}, localPending: ${pending.length}');
+      return;
+    }
+    await store.clearRecords();
+    var rebuilt = 0;
+    for (final entry in heads.entries) {
+      rebuilt += await _apply(gathered[entry.key]!);
+      await store.setConsumedSeq(entry.key, entry.value.latestSeq);
     }
     final kept = await _apply(pending);
     logInfo('done, 基线重建完成, 触发: $trigger, rebuilt: $rebuilt, pendingKept: $kept');

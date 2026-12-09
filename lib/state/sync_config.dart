@@ -12,6 +12,7 @@ class SyncConfig {
     this.s3Prefix = 'todo/',
     this.s3PathStyle = false,
     this.retentionDays = 90,
+    this.lossProtect = true,
   });
 
   final String backend;
@@ -26,6 +27,7 @@ class SyncConfig {
   final String s3Prefix;
   final bool s3PathStyle;
   final int retentionDays;
+  final bool lossProtect;
 
   SyncConfig copyWith({String? webdavUrl, String? s3Prefix}) => SyncConfig(
         backend: backend,
@@ -40,6 +42,7 @@ class SyncConfig {
         s3Prefix: s3Prefix ?? this.s3Prefix,
         s3PathStyle: s3PathStyle,
         retentionDays: retentionDays,
+        lossProtect: lossProtect,
       );
 
   Map<String, Object?> toJson() => {
@@ -55,6 +58,7 @@ class SyncConfig {
         's3Prefix': s3Prefix,
         's3PathStyle': s3PathStyle,
         'retentionDays': retentionDays,
+        'lossProtect': lossProtect,
       };
 
   factory SyncConfig.fromJson(Map<String, Object?> json) => SyncConfig(
@@ -70,6 +74,7 @@ class SyncConfig {
         s3Prefix: json['s3Prefix'] as String? ?? 'todo/',
         s3PathStyle: json['s3PathStyle'] as bool? ?? false,
         retentionDays: (json['retentionDays'] as num?)?.toInt() ?? 90,
+        lossProtect: json['lossProtect'] as bool? ?? true,
       );
 }
 

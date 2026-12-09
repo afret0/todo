@@ -34,6 +34,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _retention;
   late String _backend;
   late bool _pathStyle;
+  late bool _lossProtect;
   bool _webdavPassVisible = false;
   bool _s3SkVisible = false;
   bool _saving = false;
@@ -47,6 +48,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final c = widget.controller.config;
     _backend = c?.backend ?? 'webdav';
     _pathStyle = c?.s3PathStyle ?? false;
+    _lossProtect = c?.lossProtect ?? true;
     _webdavUrl = TextEditingController(text: c?.webdavUrl ?? '');
     _webdavUser = TextEditingController(text: c?.webdavUser ?? '');
     _webdavPass = TextEditingController(text: c?.webdavPass ?? '');
@@ -117,6 +119,7 @@ class _SettingsPageState extends State<SettingsPage> {
       s3Prefix: _s3Prefix.text.trim(),
       s3PathStyle: _pathStyle,
       retentionDays: retention!,
+      lossProtect: _lossProtect,
     ));
     _webdavUrl.text = normalized.webdavUrl;
     _s3Prefix.text = normalized.s3Prefix;
@@ -448,6 +451,15 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ],
       _field(_retention, '保留天数（离线超窗自动重建）', number: true),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        value: _lossProtect,
+        mouseCursor: WidgetStateMouseCursor.clickable,
+        onChanged: (v) => setState(() => _lossProtect = v),
+        title: const Text('远端丢失保护'),
+        subtitle: const Text('远端疑似丢数据（记录为空或文件缺失）时绝不清空本地；'
+            '关闭后按远端原样重建'),
+      ),
       const SizedBox(height: TSpacing.lg),
       SizedBox(
         width: double.infinity,
