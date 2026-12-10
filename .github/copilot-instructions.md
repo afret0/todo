@@ -6,6 +6,7 @@
 
 - 验证：`flutter analyze && flutter test`，全绿是交付门槛。
 - 本机运行：`flutter run -d macos`。
+- 本机 SDK 落后 lock 约束（resolve 报 `requires SDK version ^3.x.y`，多机开发常见）→ `flutter upgrade`；它会附带对本仓 pub upgrade 改 lock（2026-12-10 实测 drift 2.35.4→2.36.0）。升级后必须 `git checkout -- pubspec.lock && flutter pub get` 还原锁定版本，只剩 SDK 钉定的传递依赖 diff（如 test_api）；打包任务不夹带依赖升级，构建完把 lock 也还原保持仓库干净（drift 升级还牵涉 web/ wasm 资产同步换）。
 - 持久化用 drift，`SyncStore` 的 drift 实现放 `lib/data/`；schema 改动后跑 `dart run build_runner build --delete-conflicting-outputs`，不要手改 `.g.dart`。
 - 收尾走全局 flutter-task-finish-pipeline；版本号以 pubspec 为单一来源。
 
