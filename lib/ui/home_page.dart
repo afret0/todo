@@ -503,7 +503,9 @@ class _HomePageState extends State<HomePage> {
           color: widget.appState.sidebarOpaque
               ? scheme.surface
               : Colors.transparent,
-          child: ListView(
+          child: Column(children: [
+            Expanded(
+                child: ListView(
             padding: const EdgeInsets.symmetric(vertical: TSpacing.sm),
             children: [
               const Padding(
@@ -559,7 +561,31 @@ class _HomePageState extends State<HomePage> {
                 selected: false,
                 onTap: _newList),
             ],
-          ),
+          )),
+            Padding(
+              padding: const EdgeInsets.all(TSpacing.sm),
+              child: Row(children: [
+                IconButton(
+                  tooltip: '',
+                  onPressed: widget.controller.syncing ||
+                          !widget.controller.configured
+                      ? null
+                      : () => widget.controller.syncNow(trigger: '手动'),
+                  icon: widget.controller.syncing
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.sync),
+                ),
+                IconButton(
+                  tooltip: '',
+                  onPressed: _openSettings,
+                  icon: const Icon(Icons.settings_outlined),
+                ),
+              ]),
+            ),
+          ]),
         );
       },
     );
@@ -843,7 +869,6 @@ class _HomePageState extends State<HomePage> {
       child: ListenableBuilder(
         listenable: Listenable.merge([widget.controller, widget.appState]),
         builder: (context, _) {
-          final syncing = widget.controller.syncing;
           final appState = widget.appState;
           return LayoutBuilder(builder: (context, constraints) {
             final wide = constraints.maxWidth >= TLayout.wideBreakpoint;
@@ -857,27 +882,6 @@ class _HomePageState extends State<HomePage> {
                         builder: (context, snap) =>
                             Text(snap.data?.title ?? '清单'))
                     : Text(smartLabel),
-                actions: [
-                  IconButton(
-                    tooltip: '',
-                    onPressed: syncing || !widget.controller.configured
-                        ? null
-                        : () =>
-                            widget.controller.syncNow(trigger: '手动'),
-                    icon: syncing
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child:
-                                CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.sync),
-                  ),
-                  IconButton(
-                    tooltip: '',
-                    onPressed: _openSettings,
-                    icon: const Icon(Icons.settings_outlined),
-                  ),
-                ],
               ),
               drawer: wide
                   ? null

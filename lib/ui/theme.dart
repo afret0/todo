@@ -149,7 +149,6 @@ ThemeData buildTodoTheme({bool dark = true}) {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
-      actionsPadding: EdgeInsets.only(right: TSpacing.sm),
     ),
     iconButtonTheme: const IconButtonThemeData(
       style: ButtonStyle(mouseCursor: WidgetStateMouseCursor.clickable),

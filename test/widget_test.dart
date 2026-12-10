@@ -18,7 +18,10 @@ import 'package:todo/ui/theme.dart';
 import 'helpers/fake_backend.dart';
 
 void main() {
-  testWidgets('顶栏动作按钮距窗口右缘不小于 TSpacing.sm', (tester) async {
+  testWidgets('同步与设置按钮固定在侧栏左下角', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     final db = AppDb(NativeDatabase.memory());
     final store = DriftSyncStore(db);
     final controller = SyncController(store: store);
@@ -40,11 +43,21 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump();
 
-    final gap = tester.getSize(find.byType(TodoApp)).width -
-        tester
-            .getRect(find.widgetWithIcon(IconButton, Icons.settings_outlined))
-            .right;
-    expect(gap, greaterThanOrEqualTo(TSpacing.sm));
+    expect(
+        find.descendant(
+            of: find.byType(AppBar), matching: find.byType(IconButton)),
+        findsNothing);
+    final height = tester.getSize(find.byType(TodoApp)).height;
+    final syncRect =
+        tester.getRect(find.widgetWithIcon(IconButton, Icons.sync));
+    final settingsRect = tester
+        .getRect(find.widgetWithIcon(IconButton, Icons.settings_outlined));
+    expect(syncRect.right, lessThanOrEqualTo(TLayout.sidebarWidth));
+    expect(settingsRect.right, lessThanOrEqualTo(TLayout.sidebarWidth));
+    expect(syncRect.left, lessThan(settingsRect.left));
+    expect(syncRect.center.dy, settingsRect.center.dy);
+    expect(height - syncRect.bottom, lessThanOrEqualTo(TSpacing.xxl));
+    expect(height - settingsRect.bottom, lessThanOrEqualTo(TSpacing.xxl));
 
     controller.dispose();
     appState.dispose();
@@ -53,6 +66,9 @@ void main() {
   });
 
   testWidgets('未配置时同步按钮禁用', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     final db = AppDb(NativeDatabase.memory());
     final store = DriftSyncStore(db);
     final controller = SyncController(store: store);
@@ -77,7 +93,7 @@ void main() {
     final button = tester
         .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.sync));
     expect(button.onPressed, isNull);
-    expect(find.text('我的一天'), findsOneWidget);
+    expect(find.text('我的一天'), findsWidgets);
 
     controller.dispose();
     appState.dispose();
@@ -86,6 +102,9 @@ void main() {
   });
 
   testWidgets('手动同步按钮触发同步并提示结果', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     final backend = FakeBackend();
     backend.objects[SyncLayout.segmentKey('dev-b', 1)] =
         SyncLayout.encodeSegment([
