@@ -8,6 +8,7 @@ import '../core/app_log.dart';
 import '../core/clipboard_image.dart';
 import '../core/file_actions.dart';
 import '../core/image_paste.dart';
+import '../core/swipe_back.dart';
 import '../data/db.dart';
 import '../data/todo_service.dart';
 import '../state/sync_controller.dart';
@@ -717,18 +718,24 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     );
   }
 
+  void _closePage() {
+    _flushTitle();
+    _flushNotes();
+    _commitDraft();
+    Navigator.of(context).maybePop();
+  }
+
   @override
   Widget build(BuildContext context) {
+    return SwipeBackScope(onBack: _closePage, child: _buildPage(context));
+  }
+
+  Widget _buildPage(BuildContext context) {
     final row = _row;
     final scheme = Theme.of(context).colorScheme;
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): () {
-          _flushTitle();
-          _flushNotes();
-          _commitDraft();
-          Navigator.of(context).maybePop();
-        },
+        const SingleActivator(LogicalKeyboardKey.escape): _closePage,
       },
       child: Scaffold(
         appBar: AppBar(title: const Text('任务')),

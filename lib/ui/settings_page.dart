@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/swipe_back.dart';
 import '../data/bg_theme.dart';
 import '../state/app_state.dart';
 import '../state/sync_config.dart';
@@ -131,6 +132,12 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    return SwipeBackScope(
+        onBack: () => Navigator.of(context).maybePop(),
+        child: _buildPage(context));
+  }
+
+  Widget _buildPage(BuildContext context) {
     return CallbackShortcuts(
       bindings: {
         LogicalKeySet(LogicalKeyboardKey.escape): () =>
