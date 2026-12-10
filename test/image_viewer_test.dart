@@ -1,6 +1,4 @@
-import 'dart:async';
 import 'dart:convert';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -27,16 +25,6 @@ AttachmentRow row(String id, String name) => AttachmentRow(
       deleted: false,
       originDevice: 'dev-a',
     );
-
-Future<Uint8List> bigPng(int w, int h) async {
-  final decoded = Completer<ui.Image>();
-  ui.decodeImageFromPixels(
-      Uint8List(w * h * 4), w, h, ui.PixelFormat.rgba8888, decoded.complete);
-  final image = await decoded.future;
-  final data = (await image.toByteData(format: ui.ImageByteFormat.png))!;
-  image.dispose();
-  return data.buffer.asUint8List();
-}
 
 class FakeTransport implements ImagePreviewTransport {
   final List<(Uint8List, Size, String, int, int)> opens = [];
@@ -73,26 +61,19 @@ void main() {
       );
     });
 
-    testWidgets('首开尺寸按图片原始尺寸自适应并钳到 0.8 视口', (tester) async {
-      late Uint8List big;
-      await tester.runAsync(() async {
-        big = await bigPng(2000, 1500);
-      });
-      late Size size;
-      await tester.runAsync(() async {
-        size = await imagePreviewInitialSize(big, viewport);
-      });
-      expect(size, const Size(1120, 720));
+    test('默认尺寸 = 主窗口 3/4', () {
+      expect(imagePreviewDefaultSize(viewport), const Size(1050, 675));
     });
 
-    testWidgets('坏字节回退默认尺寸', (tester) async {
-      late Size size;
-      await tester.runAsync(() async {
-        size = await imagePreviewInitialSize(
-            Uint8List.fromList([1, 2, 3]), viewport);
-      });
-      expect(size,
-          const Size(kImagePreviewFallbackWidth, kImagePreviewFallbackHeight));
+    test('3/4 低于保底下限钳到最小, 极小视口取整个视口', () {
+      expect(
+        imagePreviewDefaultSize(const Size(400, 300)),
+        const Size(kImagePreviewMinWidth, kImagePreviewMinHeight),
+      );
+      expect(
+        imagePreviewDefaultSize(const Size(200, 100)),
+        const Size(200, 100),
+      );
     });
   });
 
@@ -117,13 +98,14 @@ void main() {
       return pngBytes;
     }
 
-    test('打开锚定画廊并记忆尺寸, 翻页越界不动', () async {
+    test('打开锚定画廊, 默认尺寸主窗 3/4, 翻页沿用, 越界不动', () async {
       await controller.open(images, 1, pngBytes, viewport, loadBytes: load);
       expect(transport.isOpen, isTrue);
       expect(transport.opens.single.$3, '二.png');
       expect(transport.opens.single.$4, 1);
       expect(transport.opens.single.$5, 3);
       final firstSize = transport.opens.single.$2;
+      expect(firstSize, const Size(1050, 675));
 
       await controller.nav(-1);
       expect(transport.opens.last.$4, 0);
@@ -135,6 +117,14 @@ void main() {
       await controller.nav(1);
       expect(transport.opens.last.$4, 1);
       expect(fetched, ['a1', 'a2']);
+    });
+
+    test('再次打开按当前主窗视口重算 3/4, 主窗缩小后跟随', () async {
+      await controller.open(images, 0, pngBytes, viewport, loadBytes: load);
+      expect(transport.opens.last.$2, const Size(1050, 675));
+      await controller.open(images, 0, pngBytes, const Size(800, 600),
+          loadBytes: load);
+      expect(transport.opens.last.$2, const Size(600, 450));
     });
 
     test('翻页取图失败保持当前图', () async {

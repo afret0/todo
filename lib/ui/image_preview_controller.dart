@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/foundation.dart';
@@ -13,9 +12,7 @@ import 'preview_popup.dart';
 
 const double kImagePreviewMinWidth = 320;
 const double kImagePreviewMinHeight = 240;
-const double kImagePreviewViewportFraction = 0.8;
-const double kImagePreviewFallbackWidth = 640;
-const double kImagePreviewFallbackHeight = 480;
+const double kImagePreviewDefaultFraction = 0.75;
 
 const MethodChannel previewNativeChannel = MethodChannel('todo/preview_window');
 const WindowMethodChannel previewControlChannel = WindowMethodChannel(
@@ -32,25 +29,11 @@ Size clampImagePreviewSize(Size size, Size viewport) {
   );
 }
 
-Future<Size> imagePreviewInitialSize(Uint8List bytes, Size viewport) async {
-  double imageW = kImagePreviewFallbackWidth;
-  double imageH = kImagePreviewFallbackHeight;
-  try {
-    final codec = await ui.instantiateImageCodec(bytes);
-    final frame = await codec.getNextFrame();
-    imageW = frame.image.width.toDouble();
-    imageH = frame.image.height.toDouble();
-    frame.image.dispose();
-    codec.dispose();
-  } catch (err) {
-    logError('fail, 解析图片原始尺寸失败用默认窗口尺寸, size: ${bytes.length}, err: $err');
-  }
-  final maxW = math.max(1.0, viewport.width * kImagePreviewViewportFraction);
-  final maxH = math.max(1.0, viewport.height * kImagePreviewViewportFraction);
+Size imagePreviewDefaultSize(Size viewport) {
   return clampImagePreviewSize(
     Size(
-      imageW.clamp(math.min(kImagePreviewMinWidth, maxW), maxW),
-      imageH.clamp(math.min(kImagePreviewMinHeight, maxH), maxH),
+      viewport.width * kImagePreviewDefaultFraction,
+      viewport.height * kImagePreviewDefaultFraction,
     ),
     viewport,
   );
@@ -192,7 +175,6 @@ class ImagePreviewController {
 
   ImagePreviewTransport? _transport;
   Size? _memory;
-  int _openSeq = 0;
   int _navSeq = 0;
   List<AttachmentRow> _gallery = [];
   int _index = 0;
@@ -241,14 +223,8 @@ class ImagePreviewController {
       logInfo('skip, 画廊为空不打开预览窗');
       return;
     }
-    final seq = ++_openSeq;
     _navSeq++;
-    final size = _memory != null
-        ? clampImagePreviewSize(_memory!, viewport)
-        : await imagePreviewInitialSize(initialBytes, viewport);
-    if (seq != _openSeq) {
-      return;
-    }
+    final size = imagePreviewDefaultSize(viewport);
     _memory = size;
     _gallery = images;
     _loadBytes = loadBytes;
@@ -308,7 +284,6 @@ class ImagePreviewController {
     _gallery = [];
     _index = 0;
     _navSeq++;
-    _openSeq++;
     if (transport != null && transport.isOpen) {
       unawaited(transport.close());
     }
