@@ -19,6 +19,69 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
+static GtkWindow* find_preview_window(GtkWindow* main_window) {
+  GList* toplevels = gtk_window_list_toplevels();
+  GtkWindow* found = nullptr;
+  for (GList* l = toplevels; l != nullptr; l = l->next) {
+    GtkWindow* candidate = GTK_WINDOW(l->data);
+    if (candidate != main_window) {
+      found = candidate;
+      break;
+    }
+  }
+  g_list_free(toplevels);
+  return found;
+}
+
+static void preview_method_call_cb(FlMethodChannel* channel,
+                                   FlMethodCall* method_call,
+                                   gpointer user_data) {
+  GtkWindow* main_window = GTK_WINDOW(user_data);
+  g_autoptr(FlMethodResponse) response = nullptr;
+  const gchar* method = fl_method_call_get_name(method_call);
+  GtkWindow* preview = find_preview_window(main_window);
+  if (g_strcmp0(method, "configure") == 0) {
+    if (preview != nullptr) {
+      FlValue* args = fl_method_call_get_args(method_call);
+      if (fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
+        FlValue* title_value = fl_value_lookup_string(args, "title");
+        if (title_value != nullptr &&
+            fl_value_get_type(title_value) == FL_VALUE_TYPE_STRING) {
+          gtk_window_set_title(preview, fl_value_get_string(title_value));
+        }
+        gint width = 640;
+        gint height = 480;
+        FlValue* width_value = fl_value_lookup_string(args, "width");
+        if (width_value != nullptr &&
+            fl_value_get_type(width_value) == FL_VALUE_TYPE_INT) {
+          width = static_cast<gint>(fl_value_get_int(width_value));
+        }
+        FlValue* height_value = fl_value_lookup_string(args, "height");
+        if (height_value != nullptr &&
+            fl_value_get_type(height_value) == FL_VALUE_TYPE_INT) {
+          height = static_cast<gint>(fl_value_get_int(height_value));
+        }
+        gtk_window_resize(preview, width, height);
+        gtk_window_set_position(preview, GTK_WIN_POS_CENTER);
+      }
+    }
+    response = FL_METHOD_RESPONSE(
+        fl_method_success_response_new(fl_value_new_null()));
+  } else if (g_strcmp0(method, "close") == 0) {
+    if (preview != nullptr) {
+      gtk_window_close(preview);
+    }
+    response = FL_METHOD_RESPONSE(
+        fl_method_success_response_new(fl_value_new_null()));
+  } else {
+    response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+  }
+  g_autoptr(GError) error = nullptr;
+  if (!fl_method_call_respond(method_call, response, &error)) {
+    g_warning("Failed to respond to preview method call: %s", error->message);
+  }
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -74,6 +137,14 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+
+  g_autoptr(FlStandardMethodCodec) preview_codec = fl_standard_method_codec_new();
+  g_autoptr(FlMethodChannel) preview_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      "todo/preview_window", FL_METHOD_CODEC(preview_codec));
+  fl_method_channel_set_method_call_handler(
+      preview_channel, preview_method_call_cb, g_object_ref(window),
+      g_object_unref);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

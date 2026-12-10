@@ -25,10 +25,10 @@ Future<List<PickedAttachment>> pickAttachments() async {
   }
 }
 
-Future<bool?> saveAttachmentAs(Uint8List bytes, String name) async {
+Future<String?> saveAttachmentAs(Uint8List bytes, String name) async {
   final uri = await FilePicker.saveFile(
       dialogTitle: '另存为', fileName: name, bytes: bytes);
-  return uri == null ? null : true;
+  return uri?.toFilePath();
 }
 
 Future<void> openAttachment(Uint8List bytes, String name, String hash) async {

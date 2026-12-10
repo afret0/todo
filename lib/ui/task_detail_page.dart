@@ -1,19 +1,44 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_log.dart';
 import '../core/clipboard_image.dart';
 import '../core/file_actions.dart';
+import '../core/image_copy.dart';
 import '../core/image_paste.dart';
+import '../core/quick_save.dart';
 import '../core/swipe_back.dart';
 import '../data/db.dart';
 import '../data/todo_service.dart';
 import '../state/sync_controller.dart';
 import 'format.dart';
+import 'image_gallery_page.dart';
+import 'image_preview_controller.dart';
 import 'theme.dart';
+
+const Set<String> _imageExtensions = {
+  'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'
+};
+
+bool _isImageName(String name) {
+  final dot = name.lastIndexOf('.');
+  if (dot < 0 || dot == name.length - 1) {
+    return false;
+  }
+  return _imageExtensions.contains(name.substring(dot + 1).toLowerCase());
+}
+
+bool get _useNativeImagePreview =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.macOS ||
+        defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux);
 
 class TaskDetailPage extends StatefulWidget {
   const TaskDetailPage(
@@ -24,6 +49,9 @@ class TaskDetailPage extends StatefulWidget {
       this.pickFiles,
       this.openFile,
       this.saveFileAs,
+      this.quickSave,
+      this.copyImage,
+      this.openImagePreview,
       this.readClipboardImage});
 
   final TodoService service;
@@ -32,6 +60,9 @@ class TaskDetailPage extends StatefulWidget {
   final PickAttachmentsFn? pickFiles;
   final OpenAttachmentFn? openFile;
   final SaveAttachmentAsFn? saveFileAs;
+  final QuickImageSaveFn? quickSave;
+  final WriteClipboardImageFn? copyImage;
+  final VoidCallback? openImagePreview;
   final ReadClipboardImageFn? readClipboardImage;
 
   @override
@@ -55,6 +86,8 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   DateTime? _titleFirstDirty;
   DateTime? _notesFirstDirty;
   final Set<String> _busyBlobs = {};
+  final Set<String> _autoFetchTried = {};
+  List<AttachmentRow> _attachments = const [];
 
   TodoService get service => widget.service;
 
@@ -541,14 +574,106 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       return;
     }
     try {
-      final saved = await (widget.saveFileAs ?? saveAttachmentAs)(bytes, a.name);
-      if (saved == true) {
-        _snack('已保存');
+      final path = await (widget.saveFileAs ?? saveAttachmentAs)(bytes, a.name);
+      if (path == null) {
+        return;
       }
+      final dir = saveDirOfPath(path);
+      if (dir != null) {
+        await widget.controller.store.setMeta('saveDir', dir);
+      }
+      _snack('已保存');
     } catch (err) {
       logError('fail, 附件另存为失败, name: ${a.name}, err: $err');
       _snack('保存失败');
     }
+  }
+
+  Future<void> _copyImage(AttachmentRow a) async {
+    if (_busyBlobs.contains(a.blobHash)) {
+      return;
+    }
+    final bytes = await _ensureBytes(a);
+    if (bytes == null || !mounted) {
+      return;
+    }
+    try {
+      await (widget.copyImage ?? writeClipboardImage)(bytes);
+      _snack('图片已复制');
+    } catch (err) {
+      logError('fail, 图片复制失败, name: ${a.name}, size: ${bytes.length}, err: $err');
+      _snack('图片复制失败');
+    }
+  }
+
+  Future<void> _quickSaveImage(AttachmentRow a) async {
+    if (_busyBlobs.contains(a.blobHash)) {
+      return;
+    }
+    final bytes = await _ensureBytes(a);
+    if (bytes == null || !mounted) {
+      return;
+    }
+    try {
+      final savedDir = await widget.controller.store.meta('saveDir');
+      final saved = await (widget.quickSave ?? quickSaveImage)(bytes, a.name,
+          savedDir: savedDir);
+      if (!mounted) {
+        return;
+      }
+      if (saved) {
+        _snack('已保存');
+        return;
+      }
+    } catch (err) {
+      logError('fail, 图片快速保存失败转另存为, name: ${a.name}, err: $err');
+      if (!mounted) {
+        return;
+      }
+    }
+    await _saveAttachmentAs(a);
+  }
+
+  Future<void> _openImage(AttachmentRow a) async {
+    if (_busyBlobs.contains(a.blobHash)) {
+      return;
+    }
+    final bytes = await _ensureBytes(a);
+    if (bytes == null || !mounted) {
+      return;
+    }
+    final images =
+        _attachments.where((x) => _isImageName(x.name)).toList();
+    final index = images.indexWhere((x) => x.id == a.id);
+    if (index < 0) {
+      logInfo('skip, 图片不在当前附件列表退回单图画廊, attachment: ${a.id}');
+      images
+        ..clear()
+        ..add(a);
+    }
+    final anchor = index < 0 ? 0 : index;
+    if (widget.openImagePreview != null) {
+      widget.openImagePreview!();
+      return;
+    }
+    if (kIsWeb || _useNativeImagePreview) {
+      try {
+        await imagePreview.open(images, anchor, bytes,
+            MediaQuery.of(context).size,
+            loadBytes: (row) => widget.controller.ensureBlob(row.blobHash));
+      } catch (err) {
+        logError('fail, 打开图片预览窗失败, name: ${a.name}, err: $err');
+        _snack('打开图片失败');
+      }
+      return;
+    }
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => ImageGalleryPage(
+        images: images,
+        initialIndex: anchor,
+        loadBytes: (row) => widget.controller.ensureBlob(row.blobHash),
+      ),
+    ));
   }
 
   Future<void> _deleteAttachment(AttachmentRow a) async {
@@ -574,11 +699,16 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   }
 
   Future<void> _attachmentMenu(AttachmentRow a, Offset pos) async {
+    final isImage = _isImageName(a.name);
     final action = await showMenu<String>(
       context: context,
       position: RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy),
       items: [
-        const PopupMenuItem(value: 'open', child: Text('打开')),
+        if (isImage) ...[
+          const PopupMenuItem(value: 'copy', child: Text('复制')),
+          const PopupMenuItem(value: 'quickSave', child: Text('保存')),
+        ] else
+          const PopupMenuItem(value: 'open', child: Text('打开')),
         const PopupMenuItem(value: 'save', child: Text('另存为')),
         PopupMenuItem(
             value: 'delete',
@@ -592,6 +722,10 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     switch (action) {
       case 'open':
         await _openAttachment(a);
+      case 'copy':
+        await _copyImage(a);
+      case 'quickSave':
+        await _quickSaveImage(a);
       case 'save':
         await _saveAttachmentAs(a);
       case 'delete':
@@ -613,7 +747,39 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     };
   }
 
+  void _prefetchImages(List<AttachmentRow> atts, Set<String> cached) {
+    if (!widget.controller.configured) {
+      return;
+    }
+    for (final a in atts) {
+      if (!_isImageName(a.name) ||
+          cached.contains(a.blobHash) ||
+          _busyBlobs.contains(a.blobHash) ||
+          !_autoFetchTried.add(a.blobHash)) {
+        continue;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          unawaited(_ensureBytes(a));
+        }
+      });
+    }
+  }
+
   Widget _attachmentTile(AttachmentRow a, bool cached) {
+    if (_isImageName(a.name) && cached) {
+      return _ImageAttachmentCard(
+        key: ValueKey('attachment-${a.id}'),
+        attachment: a,
+        loadBytes: () => widget.controller.ensureBlob(a.blobHash),
+        onOpen: () => _openImage(a),
+        onMenu: (pos) => _attachmentMenu(a, pos),
+      );
+    }
+    return _fileAttachmentTile(a, cached);
+  }
+
+  Widget _fileAttachmentTile(AttachmentRow a, bool cached) {
     final scheme = Theme.of(context).colorScheme;
     final busy = _busyBlobs.contains(a.blobHash);
     return Padding(
@@ -870,6 +1036,8 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                           stream: service.watchCachedBlobHashes(),
                           builder: (context, cachedSnap) {
                             final cached = cachedSnap.data ?? const <String>{};
+                            _attachments = atts;
+                            _prefetchImages(atts, cached);
                             return Column(children: [
                               for (final a in atts)
                                 _attachmentTile(a, cached.contains(a.blobHash)),
@@ -919,6 +1087,138 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                   ],
                 ),
               ),
+      ),
+    );
+  }
+}
+
+class _ImageAttachmentCard extends StatefulWidget {
+  const _ImageAttachmentCard({
+    super.key,
+    required this.attachment,
+    required this.loadBytes,
+    required this.onOpen,
+    required this.onMenu,
+  });
+
+  final AttachmentRow attachment;
+  final Future<Uint8List> Function() loadBytes;
+  final VoidCallback onOpen;
+  final void Function(Offset globalPosition) onMenu;
+
+  @override
+  State<_ImageAttachmentCard> createState() => _ImageAttachmentCardState();
+}
+
+class _ImageAttachmentCardState extends State<_ImageAttachmentCard> {
+  static const double _maxW = 220;
+  static const double _minH = 60;
+  static const double _maxH = 300;
+  static const double _defaultRatio = 0.75;
+
+  Future<Uint8List>? _bytes;
+  double _ratio = _defaultRatio;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _load() {
+    final future = widget.loadBytes();
+    setState(() {
+      _bytes = future;
+    });
+    future.then((bytes) async {
+      try {
+        final info = await decodeImageFromList(bytes);
+        if (mounted && info.width > 0 && info.height > 0) {
+          setState(() => _ratio = info.height / info.width);
+        }
+        info.dispose();
+      } catch (err) {
+        logError('fail, 解析缩略图尺寸失败用默认比例, '
+            'attachment: ${widget.attachment.id}, err: $err');
+      }
+    }).catchError((Object err) {
+      logError('fail, 缩略图字节读取失败, '
+          'attachment: ${widget.attachment.id}, err: $err');
+    });
+  }
+
+  (int?, int?) _coverCacheSize(double boxW, double boxH, double dpr) {
+    final imgW = 1 / _ratio;
+    const imgH = 1.0;
+    final heightDriven = imgW * boxH >= imgH * boxW;
+    if (heightDriven) {
+      return (null, math.max(1, (boxH * dpr).round()));
+    }
+    return (math.max(1, (boxW * dpr).round()), null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final height = (_maxW * _ratio).clamp(_minH, _maxH).toDouble();
+    final (cw, ch) = _coverCacheSize(
+        _maxW, height, MediaQuery.devicePixelRatioOf(context));
+    final future = _bytes;
+    Widget content;
+    if (future == null) {
+      content = const SizedBox.shrink();
+    } else {
+      content = FutureBuilder<Uint8List>(
+        future: future,
+        builder: (context, snap) {
+          if (snap.connectionState != ConnectionState.done) {
+            return const Center(
+              child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2)),
+            );
+          }
+          final bytes = snap.data ?? Uint8List(0);
+          if (snap.hasError || bytes.isEmpty) {
+            return Center(
+              child: Text('[图片加载失败]',
+                  style: TextStyle(color: scheme.onSurfaceVariant)),
+            );
+          }
+          return Image.memory(
+            bytes,
+            width: _maxW,
+            height: height,
+            cacheWidth: cw,
+            cacheHeight: ch,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => Center(
+              child: Text('[图片加载失败]',
+                  style: TextStyle(color: scheme.onSurfaceVariant)),
+            ),
+          );
+        },
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+          horizontal: TSpacing.lg, vertical: TSpacing.xs / 2),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            onTap: widget.onOpen,
+            onSecondaryTapUp: (d) => widget.onMenu(d.globalPosition),
+            onLongPressStart: (d) => widget.onMenu(d.globalPosition),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(TRadius.md),
+              child: SizedBox(width: _maxW, height: height, child: content),
+            ),
+          ),
+        ),
       ),
     );
   }

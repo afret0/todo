@@ -1,3 +1,5 @@
+import 'package:desktop_multi_window/desktop_multi_window.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'core/app_log.dart';
@@ -5,13 +7,38 @@ import 'core/synthetic_paste.dart';
 import 'data/db_open.dart';
 import 'data/drift_store.dart';
 import 'data/todo_service.dart';
+import 'image_preview_app.dart';
 import 'state/app_state.dart';
 import 'state/sync_controller.dart';
 import 'ui/home_page.dart';
+import 'ui/image_preview_controller.dart';
 import 'ui/theme.dart';
+
+Future<String> _subWindowArguments() async {
+  try {
+    final controller = await WindowController.fromCurrentEngine();
+    return controller.arguments;
+  } catch (_) {
+    return '';
+  }
+}
+
+bool get _isDesktopNative =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.macOS ||
+        defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (_isDesktopNative) {
+    final windowArgs = await _subWindowArguments();
+    if (windowArgs.isNotEmpty) {
+      runApp(ImagePreviewApp(arguments: windowArgs));
+      return;
+    }
+    imagePreview.installControlChannel();
+  }
   SyntheticPaste.install();
   try {
     final db = await openAppDb();

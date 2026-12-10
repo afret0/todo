@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -6,6 +7,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo/core/file_actions.dart';
+import 'package:todo/core/image_copy.dart';
+import 'package:todo/core/quick_save.dart';
 import 'package:todo/data/db.dart';
 import 'package:todo/data/drift_store.dart';
 import 'package:todo/data/todo_service.dart';
@@ -22,6 +25,10 @@ import 'helpers/memory_store.dart';
 void main() {
   final bytes = Uint8List.fromList([1, 2, 3]);
   final hash = sha256.convert(bytes).toString();
+  final pngBytes = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  );
+  final pngHash = sha256.convert(pngBytes).toString();
 
   group('SyncController.ensureBlob', () {
     late MemorySyncStore store;
@@ -123,7 +130,10 @@ void main() {
     void pumpPage(WidgetTester tester,
         {PickAttachmentsFn? pickFiles,
         OpenAttachmentFn? openFile,
-        SaveAttachmentAsFn? saveFileAs}) {
+        SaveAttachmentAsFn? saveFileAs,
+        QuickImageSaveFn? quickSave,
+        WriteClipboardImageFn? copyImage,
+        VoidCallback? openImagePreview}) {
       tester.pumpWidget(MaterialApp(
         theme: buildTodoTheme(dark: true),
         home: TaskDetailPage(
@@ -133,6 +143,9 @@ void main() {
           pickFiles: pickFiles,
           openFile: openFile,
           saveFileAs: saveFileAs,
+          quickSave: quickSave,
+          copyImage: copyImage,
+          openImagePreview: openImagePreview,
         ),
       ));
     }
@@ -200,7 +213,7 @@ void main() {
       pumpPage(tester, saveFileAs: (b, name) async {
         expect(b, bytes);
         saved.add(name);
-        return true;
+        return '/save-dir/$name';
       });
       await settle(tester);
 
@@ -214,6 +227,7 @@ void main() {
       await settle(tester);
       expect(saved, ['m.bin']);
       expect(find.text('已保存'), findsOneWidget);
+      expect(await store.meta('saveDir'), '/save-dir');
 
       await tester.longPress(find.text('m.bin'));
       await tester.pumpAndSettle();
@@ -252,6 +266,125 @@ void main() {
       await tester.tap(find.text('r.bin'));
       await settle(tester);
 
+      expect(find.text('未配置同步，无法下载该附件'), findsOneWidget);
+
+      await teardown(tester);
+    });
+
+    testWidgets('图片附件自动下载出缩略图, 点击开预览, 菜单复制保存', (tester) async {
+      final backend = FakeBackend();
+      backend.blobs[SyncLayout.blobKey(pngHash)] = pngBytes;
+      await initHarness(tester, backend: backend);
+      await store.upsert(SyncRecord(
+        table: 'attachment',
+        id: 'a-img',
+        deleted: false,
+        updatedAt: 100,
+        deviceId: 'dev-b',
+        payload: {
+          'taskId': taskId,
+          'name': 'p.png',
+          'size': pngBytes.length,
+          'blobHash': pngHash,
+          'createdAt': 1,
+        },
+      ));
+      var previewOpened = 0;
+      final copied = <Uint8List>[];
+      final quickSaved = <(String, String?)>[];
+      pumpPage(tester, openImagePreview: () => previewOpened++,
+          copyImage: (b) async {
+        copied.add(b);
+      }, quickSave: (b, name, {savedDir}) async {
+        quickSaved.add((name, savedDir));
+        return true;
+      });
+      await settle(tester);
+      await settle(tester);
+
+      expect(backend.ops, contains('GETB ${SyncLayout.blobKey(pngHash)}'));
+      expect(find.byIcon(Icons.cloud_download_outlined), findsNothing);
+      expect(find.byType(Image), findsOneWidget);
+
+      await tester.tap(find.byType(Image));
+      await settle(tester);
+      expect(previewOpened, 1);
+
+      await tester.longPress(find.byType(Image));
+      await tester.pumpAndSettle();
+      expect(find.text('复制'), findsOneWidget);
+      expect(find.text('保存'), findsOneWidget);
+      expect(find.text('另存为'), findsOneWidget);
+      expect(find.text('删除'), findsOneWidget);
+      expect(find.text('打开'), findsNothing);
+
+      await tester.tap(find.text('复制'));
+      await settle(tester);
+      expect(copied.single, pngBytes);
+      expect(find.text('图片已复制'), findsOneWidget);
+
+      await tester.longPress(find.byType(Image));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await settle(tester);
+      expect(quickSaved, [('p.png', null)]);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('已保存'), findsOneWidget);
+
+      await teardown(tester);
+    });
+
+    testWidgets('图片快速保存失败转另存为并记目录', (tester) async {
+      await initHarness(tester);
+      await tester.runAsync(() => service.addAttachment(
+          taskId: taskId, name: 'p.png', bytes: pngBytes));
+      final savedAs = <String>[];
+      pumpPage(tester, quickSave: (b, name, {savedDir}) async => false,
+          saveFileAs: (b, name) async {
+        savedAs.add(name);
+        return '/picked/$name';
+      });
+      await settle(tester);
+      await settle(tester);
+
+      await tester.longPress(find.byType(Image));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await settle(tester);
+
+      expect(savedAs, ['p.png']);
+      expect(await store.meta('saveDir'), '/picked');
+      expect(find.text('已保存'), findsOneWidget);
+
+      await teardown(tester);
+    });
+
+    testWidgets('未配置同步图片不自动下载, 点击提示', (tester) async {
+      await initHarness(tester);
+      await store.upsert(SyncRecord(
+        table: 'attachment',
+        id: 'a-img',
+        deleted: false,
+        updatedAt: 100,
+        deviceId: 'dev-b',
+        payload: {
+          'taskId': taskId,
+          'name': 'p.png',
+          'size': pngBytes.length,
+          'blobHash': pngHash,
+          'createdAt': 1,
+        },
+      ));
+      pumpPage(tester);
+      await settle(tester);
+
+      expect(find.byIcon(Icons.cloud_download_outlined), findsOneWidget);
+      expect(find.byType(Image), findsNothing);
+
+      await tester.tap(find.text('p.png'));
+      await settle(tester);
       expect(find.text('未配置同步，无法下载该附件'), findsOneWidget);
 
       await teardown(tester);

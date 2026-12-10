@@ -1,6 +1,9 @@
 #include "flutter_window.h"
 
+#include <flutter/standard_method_codec.h>
+
 #include <optional>
+#include <string>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -27,6 +30,38 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
+  preview_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "todo/preview_window",
+          &flutter::StandardMethodCodec::GetInstance());
+  preview_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        if (call.method_name() == "configure") {
+          const auto* args =
+              std::get_if<flutter::EncodableMap>(call.arguments());
+          if (args) {
+            ConfigurePreviewWindow(*args);
+          }
+          result->Success();
+          return;
+        }
+        if (call.method_name() == "close") {
+          HWND target = preview_hwnd_;
+          if (!target || !IsWindow(target)) {
+            target = FindPreviewHwnd();
+          }
+          if (target) {
+            PostMessage(target, WM_CLOSE, 0, 0);
+          }
+          preview_hwnd_ = nullptr;
+          result->Success();
+          return;
+        }
+        result->NotImplemented();
+      });
+
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
   });
@@ -40,6 +75,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  preview_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -68,4 +104,80 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   return Win32Window::MessageHandler(hwnd, message, wparam, lparam);
+}
+
+namespace {
+
+struct PreviewEnumContext {
+  DWORD process_id;
+  HWND result;
+};
+
+BOOL CALLBACK CollectPreviewWindow(HWND hwnd, LPARAM lparam) {
+  auto* context = reinterpret_cast<PreviewEnumContext*>(lparam);
+  DWORD pid = 0;
+  GetWindowThreadProcessId(hwnd, &pid);
+  if (pid != context->process_id) {
+    return TRUE;
+  }
+  wchar_t class_name[64];
+  if (GetClassNameW(hwnd, class_name, 64) &&
+      wcscmp(class_name, L"FLUTTER_MULTI_WINDOW_WIN32_WINDOW") == 0) {
+    context->result = hwnd;
+    return FALSE;
+  }
+  return TRUE;
+}
+
+int PreviewIntArg(const flutter::EncodableMap& args, const char* key,
+                  int fallback) {
+  auto it = args.find(flutter::EncodableValue(key));
+  if (it == args.end()) {
+    return fallback;
+  }
+  if (const auto* v = std::get_if<int32_t>(&it->second)) {
+    return *v;
+  }
+  if (const auto* v64 = std::get_if<int64_t>(&it->second)) {
+    return static_cast<int>(*v64);
+  }
+  return fallback;
+}
+
+}  // namespace
+
+HWND FlutterWindow::FindPreviewHwnd() {
+  if (preview_hwnd_ && IsWindow(preview_hwnd_)) {
+    return preview_hwnd_;
+  }
+  PreviewEnumContext context{GetCurrentProcessId(), nullptr};
+  EnumWindows(CollectPreviewWindow, reinterpret_cast<LPARAM>(&context));
+  preview_hwnd_ = context.result;
+  return preview_hwnd_;
+}
+
+void FlutterWindow::ConfigurePreviewWindow(const flutter::EncodableMap& args) {
+  HWND hwnd = FindPreviewHwnd();
+  if (!hwnd) {
+    return;
+  }
+  auto title_it = args.find(flutter::EncodableValue("title"));
+  if (title_it != args.end()) {
+    if (const auto* title = std::get_if<std::string>(&title_it->second)) {
+      int len = MultiByteToWideChar(CP_UTF8, 0, title->c_str(), -1, nullptr, 0);
+      if (len > 0) {
+        std::wstring wide(len, L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, title->c_str(), -1, wide.data(), len);
+        SetWindowTextW(hwnd, wide.c_str());
+      }
+    }
+  }
+  int width = PreviewIntArg(args, "width", 640);
+  int height = PreviewIntArg(args, "height", 480);
+  RECT work{0, 0, 1280, 800};
+  SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+  int x = work.left + ((work.right - work.left) - width) / 2;
+  int y = work.top + ((work.bottom - work.top) - height) / 2;
+  SetWindowPos(hwnd, nullptr, x, y, width, height,
+               SWP_NOZORDER | SWP_NOACTIVATE);
 }

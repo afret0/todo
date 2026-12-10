@@ -463,6 +463,12 @@ void main() {
       expect(atts.single.taskId, taskId);
       expect(atts.single.blobHash, pngHash);
       expect(find.text('图片已附加'), findsOneWidget);
+      await tester.scrollUntilVisible(notesField, 200,
+          scrollable: find
+              .descendant(
+                  of: find.byType(ListView), matching: find.byType(Scrollable))
+              .first);
+      await tester.pump();
       expect(
           tester.widget<TextField>(notesField).controller!.text, isEmpty);
 

@@ -49,9 +49,9 @@ Future<void> _readPicked(
   }
 }
 
-Future<bool?> saveAttachmentAs(Uint8List bytes, String name) async {
+Future<String?> saveAttachmentAs(Uint8List bytes, String name) async {
   await _download(bytes, name);
-  return true;
+  return null;
 }
 
 Future<void> openAttachment(Uint8List bytes, String name, String hash) =>
