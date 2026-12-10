@@ -291,6 +291,8 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
               child: TextField(
                 controller: _draftController,
                 focusNode: _draftFocus,
+                maxLines: null,
+                textInputAction: TextInputAction.done,
                 decoration: const InputDecoration(
                   border: InputBorder.none,
                   isDense: true,
@@ -934,6 +936,8 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                             child: TextField(
                               controller: _title,
                               focusNode: _titleFocus,
+                              maxLines: null,
+                              textInputAction: TextInputAction.done,
                               style: Theme.of(context).textTheme.titleLarge,
                               decoration: const InputDecoration(
                                 border: InputBorder.none,
@@ -1347,6 +1351,8 @@ class _StepTileState extends State<_StepTile> {
               child: TextField(
                 controller: _controller,
                 focusNode: _focus,
+                maxLines: null,
+                textInputAction: TextInputAction.done,
                 decoration: const InputDecoration(
                   border: InputBorder.none,
                   isDense: true,
