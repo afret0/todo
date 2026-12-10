@@ -203,7 +203,7 @@ void main() {
       await settle(tester);
     }
 
-    testWidgets('空输入粘贴图片建「图片」任务并附加, 落字节缓存', (tester) async {
+    testWidgets('粘贴只暂存不建任务, 显示缩略图与提示', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
       await initHarness(tester);
       pumpHome(tester, readImage: () async => png);
@@ -212,6 +212,29 @@ void main() {
       await tester.tap(find.widgetWithText(TextField, '添加任务'));
       await tester.pump();
       await pressCmdV(tester);
+      await settle(tester);
+
+      expect(await db.select(db.task).get(), isEmpty);
+      expect(await db.select(db.attachment).get(), isEmpty);
+      expect(find.byKey(const ValueKey('staged-image-0')), findsOneWidget);
+      expect(find.text('回车创建，离开自动创建'), findsOneWidget);
+
+      await teardown(tester);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('暂存后失焦自动建「图片」任务并附加, 落字节缓存', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      await initHarness(tester);
+      pumpHome(tester, readImage: () async => png);
+      await settle(tester);
+
+      await tester.tap(find.widgetWithText(TextField, '添加任务'));
+      await tester.pump();
+      await pressCmdV(tester);
+      await settle(tester);
+      tester.binding.focusManager.primaryFocus?.unfocus();
+      await tester.pump();
       await settle(tester);
 
       final tasks = await db.select(db.task).get();
@@ -225,38 +248,145 @@ void main() {
       expect(atts.single.blobHash, pngHash);
       expect(await store.blobBytes(pngHash), png);
       expect(find.text('已创建任务并附加图片'), findsOneWidget);
-      expect(
-          tester
-              .widget<TextField>(find.widgetWithText(TextField, '添加任务'))
-              .controller!
-              .text,
+      expect(find.byKey(const ValueKey('staged-image-0')), findsNothing);
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
           isEmpty);
 
       await teardown(tester);
       debugDefaultTargetPlatformOverride = null;
     });
 
-    testWidgets('输入有文字时作为标题并清空输入', (tester) async {
+    testWidgets('暂存后输入名称回车创建, 清空输入与暂存', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
       await initHarness(tester);
       pumpHome(tester, readImage: () async => png);
       await settle(tester);
 
-      await tester.enterText(
-          find.widgetWithText(TextField, '添加任务'), '买牛奶');
+      await tester.tap(find.widgetWithText(TextField, '添加任务'));
+      await tester.pump();
       await pressCmdV(tester);
+      await settle(tester);
+      await tester.enterText(find.byType(TextField), '买牛奶');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
       await settle(tester);
 
       final tasks = await db.select(db.task).get();
       final task =
           tasks.singleWhere((t) => !t.deleted && t.title == '买牛奶');
       expect((await db.select(db.attachment).get()).single.taskId, task.id);
-      expect(
-          tester
-              .widget<TextField>(find.widgetWithText(TextField, '添加任务'))
-              .controller!
-              .text,
+      expect(find.byKey(const ValueKey('staged-image-0')), findsNothing);
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
           isEmpty);
+
+      await teardown(tester);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('输了字没回车失焦用已输入文字作标题', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      await initHarness(tester);
+      pumpHome(tester, readImage: () async => png);
+      await settle(tester);
+
+      await tester.enterText(find.byType(TextField), '草稿标题');
+      await pressCmdV(tester);
+      await settle(tester);
+      tester.binding.focusManager.primaryFocus?.unfocus();
+      await tester.pump();
+      await settle(tester);
+
+      final tasks = await db.select(db.task).get();
+      expect(tasks.singleWhere((t) => !t.deleted).title, '草稿标题');
+      expect((await db.select(db.attachment).get()).single.blobHash, pngHash);
+
+      await teardown(tester);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('多次粘贴累加多张附件到同一任务', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      await initHarness(tester);
+      final png2 = Uint8List.fromList([137, 80, 78, 71, 9, 9]);
+      var calls = 0;
+      pumpHome(tester, readImage: () async => calls++ == 0 ? png : png2);
+      await settle(tester);
+
+      await tester.tap(find.widgetWithText(TextField, '添加任务'));
+      await tester.pump();
+      await pressCmdV(tester);
+      await settle(tester);
+      await pressCmdV(tester);
+      await settle(tester);
+      expect(find.byKey(const ValueKey('staged-image-1')), findsOneWidget);
+      expect(await db.select(db.task).get(), isEmpty);
+
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+
+      final task =
+          (await db.select(db.task).get()).singleWhere((t) => !t.deleted);
+      expect(task.title, '图片');
+      final atts = await db.select(db.attachment).get();
+      expect(atts.length, 2);
+      expect(atts.every((a) => a.taskId == task.id), isTrue);
+      expect(atts.map((a) => a.blobHash).toSet(),
+          {pngHash, sha256.convert(png2).toString()});
+
+      await teardown(tester);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('缩略图×删除暂存, 失焦不建任务', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      await initHarness(tester);
+      pumpHome(tester, readImage: () async => png);
+      await settle(tester);
+
+      await tester.tap(find.widgetWithText(TextField, '添加任务'));
+      await tester.pump();
+      await pressCmdV(tester);
+      await settle(tester);
+
+      await tester.tap(find.descendant(
+          of: find.byKey(const ValueKey('staged-image-0')),
+          matching: find.byIcon(Icons.close)));
+      await tester.pump();
+      await settle(tester);
+      expect(find.byKey(const ValueKey('staged-image-0')), findsNothing);
+
+      tester.binding.focusManager.primaryFocus?.unfocus();
+      await tester.pump();
+      await settle(tester);
+      expect(await db.select(db.task).get(), isEmpty);
+      expect(await db.select(db.attachment).get(), isEmpty);
+
+      await teardown(tester);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('切视图先按粘贴时视图提交暂存', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await initHarness(tester);
+      pumpHome(tester, readImage: () async => png);
+      await settle(tester);
+
+      await tester.tap(find.widgetWithText(TextField, '添加任务'));
+      await tester.pump();
+      await pressCmdV(tester);
+      await settle(tester);
+      await tester.tap(find.text('重要'));
+      await tester.pump();
+      await settle(tester);
+
+      final task =
+          (await db.select(db.task).get()).singleWhere((t) => !t.deleted);
+      expect(task.title, '图片');
+      expect(task.myDayOn, service.todayMs);
+      expect(task.important, isFalse);
+      expect((await db.select(db.attachment).get()).single.taskId, task.id);
 
       await teardown(tester);
       debugDefaultTargetPlatformOverride = null;

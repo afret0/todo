@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../core/app_log.dart';
 import '../core/clipboard_image.dart';
+import '../core/file_actions.dart';
 import '../core/image_paste.dart';
 import '../data/db.dart';
 import '../data/todo_service.dart';
@@ -51,6 +52,9 @@ class _HomePageState extends State<HomePage> {
   bool _showCompleted = false;
   final _addController = TextEditingController();
   final _addFocus = FocusNode();
+  final List<PickedAttachment> _stagedImages = [];
+  String? _stagedView;
+  String? _stagedListId;
   String? _seenError;
   int? _seenSyncAt;
   String? _hoverListId;
@@ -64,6 +68,7 @@ class _HomePageState extends State<HomePage> {
     _listId = widget.appState.listId;
     _seenSyncAt = widget.controller.lastSyncAt;
     widget.controller.addListener(_syncListener);
+    _addFocus.addListener(_onAddFocusChanged);
     _listsSub = service.watchLists().listen(_onListsChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -75,6 +80,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     widget.controller.removeListener(_syncListener);
+    _addFocus.removeListener(_onAddFocusChanged);
     _listsSub?.cancel();
     _addController.dispose();
     _addFocus.dispose();
@@ -144,6 +150,11 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _addTask() async {
+    if (_stagedImages.isNotEmpty) {
+      await _commitStaged();
+      _addFocus.requestFocus();
+      return;
+    }
     final title = _addController.text.trim();
     if (title.isEmpty) {
       return;
@@ -160,36 +171,121 @@ class _HomePageState extends State<HomePage> {
     _addFocus.requestFocus();
   }
 
-  Future<void> _pasteImage(Uint8List bytes) async {
+  void _onAddFocusChanged() {
+    if (!_addFocus.hasFocus && _stagedImages.isNotEmpty) {
+      _commitStaged();
+    }
+  }
+
+  void _stageImage(Uint8List bytes) {
     if (bytes.length > TodoService.maxAttachmentBytes) {
       logInfo('skip, 粘贴图片超过单文件上限, '
           'size: ${bytes.length}, max: ${TodoService.maxAttachmentBytes}');
-      _snack('图片超过 25MB 上限，未创建任务');
+      _snack('图片超过 25MB 上限');
       return;
     }
-    final title = _addController.text.trim();
-    final listId = _view == 'list' ? _listId! : TodoService.defaultListId;
-    final taskId = await service.addTask(
-      listId: listId,
-      title: title.isEmpty ? '图片' : title,
-      important: _view == 'important',
-      myDay: _view == 'myDay',
-      dueAt: _view == 'planned' ? service.todayMs : null,
-    );
-    try {
-      await service.addAttachment(
-          taskId: taskId, name: pastedImageName(), bytes: bytes);
-    } catch (err) {
-      logError('fail, 粘贴图片添加附件失败, task: $taskId, err: $err');
-      _snack('添加附件失败');
+    setState(() {
+      if (_stagedImages.isEmpty) {
+        _stagedView = _view;
+        _stagedListId = _listId;
+      }
+      _stagedImages
+          .add(PickedAttachment(name: pastedImageName(), bytes: bytes));
+    });
+  }
+
+  void _removeStagedImage(int index) {
+    setState(() {
+      _stagedImages.removeAt(index);
+      if (_stagedImages.isEmpty) {
+        _stagedView = null;
+        _stagedListId = null;
+      }
+    });
+  }
+
+  Future<void> _commitStaged() async {
+    if (_stagedImages.isEmpty) {
       return;
+    }
+    final images = List<PickedAttachment>.of(_stagedImages);
+    final view = _stagedView!;
+    final listId = _stagedListId;
+    final title = _addController.text.trim();
+    _stagedImages.clear();
+    _stagedView = null;
+    _stagedListId = null;
+    _addController.clear();
+    setState(() {});
+    final taskId = await service.addTask(
+      listId: view == 'list' ? listId! : TodoService.defaultListId,
+      title: title.isEmpty ? '图片' : title,
+      important: view == 'important',
+      myDay: view == 'myDay',
+      dueAt: view == 'planned' ? service.todayMs : null,
+    );
+    for (final img in images) {
+      try {
+        await service.addAttachment(
+            taskId: taskId, name: img.name, bytes: img.bytes);
+      } catch (err) {
+        logError('fail, 暂存图片添加附件失败, '
+            'task: $taskId, name: ${img.name}, err: $err');
+        _snack('添加附件失败');
+      }
     }
     if (!mounted) {
       return;
     }
-    _addController.clear();
-    _addFocus.requestFocus();
     _snack('已创建任务并附加图片');
+  }
+
+  Widget _stagedThumb(int index) {
+    final scheme = Theme.of(context).colorScheme;
+    return SizedBox(
+      key: ValueKey('staged-image-$index'),
+      width: 48,
+      height: 48,
+      child: Stack(children: [
+        Positioned.fill(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(TRadius.sm),
+            child: Image.memory(
+              _stagedImages[index].bytes,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => ColoredBox(
+                color: scheme.surfaceContainerHighest,
+                child: Icon(Icons.broken_image_outlined,
+                    size: 20, color: scheme.onSurfaceVariant),
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          top: 2,
+          right: 2,
+          child: Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            child: Material(
+              color: scheme.surfaceContainerHighest,
+              shape: const CircleBorder(),
+              child: IconButton(
+                tooltip: '',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints:
+                    const BoxConstraints(minWidth: 24, minHeight: 24),
+                iconSize: 14,
+                onPressed: () => _removeStagedImage(index),
+                icon: const Icon(Icons.close),
+              ),
+            ),
+          ),
+        ),
+      ]),
+    );
   }
 
   Future<String?> _textDialog(String title,
@@ -594,27 +690,61 @@ class _HomePageState extends State<HomePage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(
                 TSpacing.lg, TSpacing.lg, TSpacing.lg, TSpacing.sm),
-            child: ImagePasteScope(
-              isLive: () => mounted && _addFocus.hasFocus,
-              onImage: _pasteImage,
-              readImage: widget.readClipboardImage,
-              child: TextField(
-                controller: _addController,
-                focusNode: _addFocus,
-                decoration: InputDecoration(
-                  hintText: '添加任务',
-                  prefixIcon: const Icon(Icons.add),
-                  suffixIcon: Focus(
-                    canRequestFocus: false,
-                    skipTraversal: true,
-                    child: IconButton(
-                        tooltip: '',
-                        onPressed: _addTask,
-                        icon: const Icon(Icons.arrow_upward)),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_stagedImages.isNotEmpty)
+                  TapRegion(
+                    groupId: EditableText,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: TSpacing.sm),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: TSpacing.sm,
+                            runSpacing: TSpacing.xs,
+                            children: [
+                              for (var i = 0; i < _stagedImages.length; i++)
+                                _stagedThumb(i),
+                            ],
+                          ),
+                          const SizedBox(height: TSpacing.xs),
+                          Text('回车创建，离开自动创建',
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  color: scheme.onSurfaceVariant)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ImagePasteScope(
+                  isLive: () => mounted && _addFocus.hasFocus,
+                  onImage: _stageImage,
+                  readImage: widget.readClipboardImage,
+                  child: TextField(
+                    controller: _addController,
+                    focusNode: _addFocus,
+                    decoration: InputDecoration(
+                      hintText: _stagedImages.isEmpty
+                          ? '添加任务'
+                          : '输入任务名称，回车或直接离开创建',
+                      prefixIcon: const Icon(Icons.add),
+                      suffixIcon: Focus(
+                        canRequestFocus: false,
+                        skipTraversal: true,
+                        child: IconButton(
+                            tooltip: '',
+                            onPressed: _addTask,
+                            icon: const Icon(Icons.arrow_upward)),
+                      ),
+                    ),
+                    onSubmitted: (_) => _addTask(),
                   ),
                 ),
-                onSubmitted: (_) => _addTask(),
-              ),
+              ],
             ),
           ),
           Expanded(
