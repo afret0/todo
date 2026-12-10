@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_log.dart';
+import '../core/clipboard_image.dart';
 import '../core/file_actions.dart';
+import '../core/image_paste.dart';
 import '../data/db.dart';
 import '../data/todo_service.dart';
 import '../state/sync_controller.dart';
@@ -19,7 +21,8 @@ class TaskDetailPage extends StatefulWidget {
       required this.taskId,
       this.pickFiles,
       this.openFile,
-      this.saveFileAs});
+      this.saveFileAs,
+      this.readClipboardImage});
 
   final TodoService service;
   final SyncController controller;
@@ -27,6 +30,7 @@ class TaskDetailPage extends StatefulWidget {
   final PickAttachmentsFn? pickFiles;
   final OpenAttachmentFn? openFile;
   final SaveAttachmentAsFn? saveFileAs;
+  final ReadClipboardImageFn? readClipboardImage;
 
   @override
   State<TaskDetailPage> createState() => _TaskDetailPageState();
@@ -369,6 +373,28 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     }
   }
 
+  Future<void> _pasteImage(Uint8List bytes) async {
+    final row = _row;
+    if (row == null) {
+      return;
+    }
+    try {
+      await service.addAttachment(
+          taskId: row.id, name: pastedImageName(), bytes: bytes);
+    } on ArgumentError {
+      _snack('图片超过 25MB 上限');
+      return;
+    } catch (err) {
+      logError('fail, 粘贴图片添加附件失败, task: ${row.id}, err: $err');
+      _snack('添加附件失败');
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    _snack('图片已附加');
+  }
+
   Future<Uint8List?> _ensureBytes(AttachmentRow a) async {
     setState(() => _busyBlobs.add(a.blobHash));
     try {
@@ -626,15 +652,20 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                                   : scheme.onSurfaceVariant),
                         ),
                         Expanded(
-                          child: TextField(
-                            controller: _title,
-                            focusNode: _titleFocus,
-                            style: Theme.of(context).textTheme.titleLarge,
-                            decoration: const InputDecoration(
-                              border: InputBorder.none,
-                              hintText: '任务标题',
+                          child: ImagePasteScope(
+                            isLive: () => mounted && _titleFocus.hasFocus,
+                            onImage: _pasteImage,
+                            readImage: widget.readClipboardImage,
+                            child: TextField(
+                              controller: _title,
+                              focusNode: _titleFocus,
+                              style: Theme.of(context).textTheme.titleLarge,
+                              decoration: const InputDecoration(
+                                border: InputBorder.none,
+                                hintText: '任务标题',
+                              ),
+                              onChanged: _onTitleChanged,
                             ),
-                            onChanged: _onTitleChanged,
                           ),
                         ),
                         IconButton(
@@ -752,15 +783,20 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(
                           TSpacing.lg, TSpacing.md, TSpacing.lg, TSpacing.xs),
-                      child: TextField(
-                        controller: _notes,
-                        focusNode: _notesFocus,
-                        maxLines: null,
-                        decoration: const InputDecoration(
-                          hintText: '添加备注',
-                          alignLabelWithHint: true,
+                      child: ImagePasteScope(
+                        isLive: () => mounted && _notesFocus.hasFocus,
+                        onImage: _pasteImage,
+                        readImage: widget.readClipboardImage,
+                        child: TextField(
+                          controller: _notes,
+                          focusNode: _notesFocus,
+                          maxLines: null,
+                          decoration: const InputDecoration(
+                            hintText: '添加备注',
+                            alignLabelWithHint: true,
+                          ),
+                          onChanged: _onNotesChanged,
                         ),
-                        onChanged: _onNotesChanged,
                       ),
                     ),
                     Padding(

@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_log.dart';
+import '../core/clipboard_image.dart';
+import '../core/image_paste.dart';
 import '../data/db.dart';
 import '../data/todo_service.dart';
 import '../state/app_state.dart';
@@ -22,11 +24,13 @@ class HomePage extends StatefulWidget {
       {super.key,
       required this.controller,
       required this.service,
-      required this.appState});
+      required this.appState,
+      this.readClipboardImage});
 
   final SyncController controller;
   final TodoService service;
   final AppState appState;
+  final ReadClipboardImageFn? readClipboardImage;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -153,6 +157,38 @@ class _HomePageState extends State<HomePage> {
     );
     _addController.clear();
     _addFocus.requestFocus();
+  }
+
+  Future<void> _pasteImage(Uint8List bytes) async {
+    if (bytes.length > TodoService.maxAttachmentBytes) {
+      logInfo('skip, 粘贴图片超过单文件上限, '
+          'size: ${bytes.length}, max: ${TodoService.maxAttachmentBytes}');
+      _snack('图片超过 25MB 上限，未创建任务');
+      return;
+    }
+    final title = _addController.text.trim();
+    final listId = _view == 'list' ? _listId! : TodoService.defaultListId;
+    final taskId = await service.addTask(
+      listId: listId,
+      title: title.isEmpty ? '图片' : title,
+      important: _view == 'important',
+      myDay: _view == 'myDay',
+      dueAt: _view == 'planned' ? service.todayMs : null,
+    );
+    try {
+      await service.addAttachment(
+          taskId: taskId, name: pastedImageName(), bytes: bytes);
+    } catch (err) {
+      logError('fail, 粘贴图片添加附件失败, task: $taskId, err: $err');
+      _snack('添加附件失败');
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    _addController.clear();
+    _addFocus.requestFocus();
+    _snack('已创建任务并附加图片');
   }
 
   Future<String?> _textDialog(String title,
@@ -491,22 +527,27 @@ class _HomePageState extends State<HomePage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(
                 TSpacing.lg, TSpacing.lg, TSpacing.lg, TSpacing.sm),
-            child: TextField(
-              controller: _addController,
-              focusNode: _addFocus,
-              decoration: InputDecoration(
-                hintText: '添加任务',
-                prefixIcon: const Icon(Icons.add),
-                suffixIcon: Focus(
-                  canRequestFocus: false,
-                  skipTraversal: true,
-                  child: IconButton(
-                      tooltip: '',
-                      onPressed: _addTask,
-                      icon: const Icon(Icons.arrow_upward)),
+            child: ImagePasteScope(
+              isLive: () => mounted && _addFocus.hasFocus,
+              onImage: _pasteImage,
+              readImage: widget.readClipboardImage,
+              child: TextField(
+                controller: _addController,
+                focusNode: _addFocus,
+                decoration: InputDecoration(
+                  hintText: '添加任务',
+                  prefixIcon: const Icon(Icons.add),
+                  suffixIcon: Focus(
+                    canRequestFocus: false,
+                    skipTraversal: true,
+                    child: IconButton(
+                        tooltip: '',
+                        onPressed: _addTask,
+                        icon: const Icon(Icons.arrow_upward)),
+                  ),
                 ),
+                onSubmitted: (_) => _addTask(),
               ),
-              onSubmitted: (_) => _addTask(),
             ),
           ),
           Expanded(

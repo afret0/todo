@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'core/app_log.dart';
+import 'core/synthetic_paste.dart';
 import 'data/db_open.dart';
 import 'data/drift_store.dart';
 import 'data/todo_service.dart';
@@ -11,6 +12,7 @@ import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  SyntheticPaste.install();
   try {
     final db = await openAppDb();
     final store = DriftSyncStore(db);
