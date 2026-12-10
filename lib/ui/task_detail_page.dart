@@ -40,6 +40,11 @@ bool get _useNativeImagePreview =>
         defaultTargetPlatform == TargetPlatform.windows ||
         defaultTargetPlatform == TargetPlatform.linux);
 
+bool get _useGalleryImagePicker =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS);
+
 class TaskDetailPage extends StatefulWidget {
   const TaskDetailPage(
       {super.key,
@@ -47,6 +52,7 @@ class TaskDetailPage extends StatefulWidget {
       required this.controller,
       required this.taskId,
       this.pickFiles,
+      this.pickImages,
       this.openFile,
       this.saveFileAs,
       this.quickSave,
@@ -58,6 +64,7 @@ class TaskDetailPage extends StatefulWidget {
   final SyncController controller;
   final String taskId;
   final PickAttachmentsFn? pickFiles;
+  final PickAttachmentsFn? pickImages;
   final OpenAttachmentFn? openFile;
   final SaveAttachmentAsFn? saveFileAs;
   final QuickImageSaveFn? quickSave;
@@ -476,17 +483,23 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
         SnackBar(content: Text(msg), duration: const Duration(seconds: 2)));
   }
 
-  Future<void> _addAttachments() async {
+  Future<void> _addAttachments() =>
+      _pickAndAdd(widget.pickFiles ?? pickAttachments, '选择文件失败');
+
+  Future<void> _addImages() =>
+      _pickAndAdd(widget.pickImages ?? pickImages, '选择图片失败');
+
+  Future<void> _pickAndAdd(PickAttachmentsFn pick, String pickFailMsg) async {
     final row = _row;
     if (row == null) {
       return;
     }
     final List<PickedAttachment> picked;
     try {
-      picked = await (widget.pickFiles ?? pickAttachments)();
+      picked = await pick();
     } catch (err) {
       logError('fail, 选择附件失败, err: $err');
-      _snack('选择文件失败');
+      _snack(pickFailMsg);
       return;
     }
     if (!mounted || picked.isEmpty) {
@@ -1050,6 +1063,12 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                         );
                       },
                     ),
+                    if (_useGalleryImagePicker)
+                      _actionRow(
+                        icon: Icons.image_outlined,
+                        label: '添加图片',
+                        onTap: _addImages,
+                      ),
                     _actionRow(
                       icon: Icons.attach_file,
                       label: '添加附件',

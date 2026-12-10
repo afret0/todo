@@ -18,6 +18,8 @@ typedef SaveAttachmentAsFn = Future<String?> Function(
 
 Future<List<PickedAttachment>> pickAttachments() => impl.pickAttachments();
 
+Future<List<PickedAttachment>> pickImages() => impl.pickImages();
+
 Future<void> openAttachment(Uint8List bytes, String name, String hash) =>
     impl.openAttachment(bytes, name, hash);
 

@@ -1,8 +1,8 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -129,6 +129,7 @@ void main() {
 
     void pumpPage(WidgetTester tester,
         {PickAttachmentsFn? pickFiles,
+        PickAttachmentsFn? pickImages,
         OpenAttachmentFn? openFile,
         SaveAttachmentAsFn? saveFileAs,
         QuickImageSaveFn? quickSave,
@@ -141,6 +142,7 @@ void main() {
           controller: controller,
           taskId: taskId,
           pickFiles: pickFiles,
+          pickImages: pickImages,
           openFile: openFile,
           saveFileAs: saveFileAs,
           quickSave: quickSave,
@@ -168,6 +170,43 @@ void main() {
       expect(atts.single.taskId, taskId);
 
       await teardown(tester);
+    });
+
+    testWidgets('移动端添加图片走相册选择出缩略图, 不走文件选择', (tester) async {
+      await initHarness(tester);
+      pumpPage(tester,
+          pickFiles: () async => fail('添加图片不应走文件选择'),
+          pickImages: () async =>
+              [PickedAttachment(name: 'p.png', bytes: pngBytes)]);
+      await settle(tester);
+
+      expect(
+          tester.getTopLeft(find.text('添加图片')).dy,
+          lessThan(tester.getTopLeft(find.text('添加附件')).dy));
+      await tester.ensureVisible(find.text('添加图片'));
+      await tester.tap(find.text('添加图片'));
+      await settle(tester);
+      await settle(tester);
+
+      expect(find.byType(Image), findsOneWidget);
+      final atts = await db.select(db.attachment).get();
+      expect(atts.single.blobHash, pngHash);
+      expect(atts.single.name, 'p.png');
+
+      await teardown(tester);
+    });
+
+    testWidgets('桌面端无添加图片入口, 仅添加附件', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      await initHarness(tester);
+      pumpPage(tester);
+      await settle(tester);
+
+      expect(find.text('添加图片'), findsNothing);
+      expect(find.text('添加附件'), findsOneWidget);
+
+      await teardown(tester);
+      debugDefaultTargetPlatformOverride = null;
     });
 
     testWidgets('未缓存附件点击按需下载并打开', (tester) async {

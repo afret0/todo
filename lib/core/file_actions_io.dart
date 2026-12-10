@@ -25,6 +25,28 @@ Future<List<PickedAttachment>> pickAttachments() async {
   }
 }
 
+Future<List<PickedAttachment>> pickImages() async {
+  try {
+    final android = Platform.isAndroid;
+    final files = await FilePicker.pickFiles(
+      type: FileType.image,
+      compressionQuality: android ? 90 : 0,
+      darwinOptions: DarwinOptions(
+          assetRepresentationMode: android
+              ? DarwinAssetRepresentationMode.automatic
+              : DarwinAssetRepresentationMode.compatible),
+    );
+    final picked = <PickedAttachment>[];
+    for (final f in files) {
+      picked.add(PickedAttachment(name: f.name, bytes: await f.readAsBytes()));
+    }
+    return picked;
+  } catch (err) {
+    logError('fail, 选择图片失败, err: $err');
+    rethrow;
+  }
+}
+
 Future<String?> saveAttachmentAs(Uint8List bytes, String name) async {
   final uri = await FilePicker.saveFile(
       dialogTitle: '另存为', fileName: name, bytes: bytes);

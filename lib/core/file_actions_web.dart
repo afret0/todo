@@ -7,10 +7,15 @@ import 'package:web/web.dart' as web;
 import 'app_log.dart';
 import 'file_actions.dart';
 
-Future<List<PickedAttachment>> pickAttachments() {
+Future<List<PickedAttachment>> pickAttachments() => _pickFiles('');
+
+Future<List<PickedAttachment>> pickImages() => _pickFiles('image/*');
+
+Future<List<PickedAttachment>> _pickFiles(String accept) {
   final input =
       web.document.createElement('input') as web.HTMLInputElement;
   input.type = 'file';
+  input.accept = accept;
   input.multiple = true;
   final completer = Completer<List<PickedAttachment>>();
   input.addEventListener(
