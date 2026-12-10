@@ -123,6 +123,7 @@ class DriftSyncStore implements SyncStore {
               StepCompanion.insert(
                 id: record.id,
                 taskId: p['taskId'] as String,
+                parentStepId: Value(p['parentStepId'] as String?),
                 title: p['title'] as String,
                 completedAt: Value(_int(p['completedAt'])),
                 sortKey: Value(_int(p['sortKey']) ?? 0),
@@ -261,6 +262,7 @@ class DriftSyncStore implements SyncStore {
         },
       'step' => {
           'taskId': d['task_id'],
+          'parentStepId': d['parent_step_id'],
           'title': d['title'],
           'completedAt': d['completed_at'],
           'sortKey': d['sort_key'],

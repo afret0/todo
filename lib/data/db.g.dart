@@ -1864,6 +1864,17 @@ class $StepTable extends Step with TableInfo<$StepTable, StepRow> {
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _parentStepIdMeta = const VerificationMeta(
+    'parentStepId',
+  );
+  @override
+  late final GeneratedColumn<String> parentStepId = GeneratedColumn<String>(
+    'parent_step_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _titleMeta = const VerificationMeta('title');
   @override
   late final GeneratedColumn<String> title = GeneratedColumn<String>(
@@ -1948,6 +1959,7 @@ class $StepTable extends Step with TableInfo<$StepTable, StepRow> {
   List<GeneratedColumn> get $columns => [
     id,
     taskId,
+    parentStepId,
     title,
     completedAt,
     sortKey,
@@ -1980,6 +1992,15 @@ class $StepTable extends Step with TableInfo<$StepTable, StepRow> {
       );
     } else if (isInserting) {
       context.missing(_taskIdMeta);
+    }
+    if (data.containsKey('parent_step_id')) {
+      context.handle(
+        _parentStepIdMeta,
+        parentStepId.isAcceptableOrUnknown(
+          data['parent_step_id']!,
+          _parentStepIdMeta,
+        ),
+      );
     }
     if (data.containsKey('title')) {
       context.handle(
@@ -2054,6 +2075,10 @@ class $StepTable extends Step with TableInfo<$StepTable, StepRow> {
         DriftSqlType.string,
         data['${effectivePrefix}task_id'],
       )!,
+      parentStepId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}parent_step_id'],
+      ),
       title: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}title'],
@@ -2094,6 +2119,7 @@ class $StepTable extends Step with TableInfo<$StepTable, StepRow> {
 class StepRow extends DataClass implements Insertable<StepRow> {
   final String id;
   final String taskId;
+  final String? parentStepId;
   final String title;
   final int? completedAt;
   final int sortKey;
@@ -2104,6 +2130,7 @@ class StepRow extends DataClass implements Insertable<StepRow> {
   const StepRow({
     required this.id,
     required this.taskId,
+    this.parentStepId,
     required this.title,
     this.completedAt,
     required this.sortKey,
@@ -2117,6 +2144,9 @@ class StepRow extends DataClass implements Insertable<StepRow> {
     final map = <String, Expression>{};
     map['id'] = Variable<String>(id);
     map['task_id'] = Variable<String>(taskId);
+    if (!nullToAbsent || parentStepId != null) {
+      map['parent_step_id'] = Variable<String>(parentStepId);
+    }
     map['title'] = Variable<String>(title);
     if (!nullToAbsent || completedAt != null) {
       map['completed_at'] = Variable<int>(completedAt);
@@ -2133,6 +2163,9 @@ class StepRow extends DataClass implements Insertable<StepRow> {
     return StepCompanion(
       id: Value(id),
       taskId: Value(taskId),
+      parentStepId: parentStepId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(parentStepId),
       title: Value(title),
       completedAt: completedAt == null && nullToAbsent
           ? const Value.absent()
@@ -2153,6 +2186,7 @@ class StepRow extends DataClass implements Insertable<StepRow> {
     return StepRow(
       id: serializer.fromJson<String>(json['id']),
       taskId: serializer.fromJson<String>(json['taskId']),
+      parentStepId: serializer.fromJson<String?>(json['parentStepId']),
       title: serializer.fromJson<String>(json['title']),
       completedAt: serializer.fromJson<int?>(json['completedAt']),
       sortKey: serializer.fromJson<int>(json['sortKey']),
@@ -2168,6 +2202,7 @@ class StepRow extends DataClass implements Insertable<StepRow> {
     return <String, dynamic>{
       'id': serializer.toJson<String>(id),
       'taskId': serializer.toJson<String>(taskId),
+      'parentStepId': serializer.toJson<String?>(parentStepId),
       'title': serializer.toJson<String>(title),
       'completedAt': serializer.toJson<int?>(completedAt),
       'sortKey': serializer.toJson<int>(sortKey),
@@ -2181,6 +2216,7 @@ class StepRow extends DataClass implements Insertable<StepRow> {
   StepRow copyWith({
     String? id,
     String? taskId,
+    Value<String?> parentStepId = const Value.absent(),
     String? title,
     Value<int?> completedAt = const Value.absent(),
     int? sortKey,
@@ -2191,6 +2227,7 @@ class StepRow extends DataClass implements Insertable<StepRow> {
   }) => StepRow(
     id: id ?? this.id,
     taskId: taskId ?? this.taskId,
+    parentStepId: parentStepId.present ? parentStepId.value : this.parentStepId,
     title: title ?? this.title,
     completedAt: completedAt.present ? completedAt.value : this.completedAt,
     sortKey: sortKey ?? this.sortKey,
@@ -2203,6 +2240,9 @@ class StepRow extends DataClass implements Insertable<StepRow> {
     return StepRow(
       id: data.id.present ? data.id.value : this.id,
       taskId: data.taskId.present ? data.taskId.value : this.taskId,
+      parentStepId: data.parentStepId.present
+          ? data.parentStepId.value
+          : this.parentStepId,
       title: data.title.present ? data.title.value : this.title,
       completedAt: data.completedAt.present
           ? data.completedAt.value
@@ -2222,6 +2262,7 @@ class StepRow extends DataClass implements Insertable<StepRow> {
     return (StringBuffer('StepRow(')
           ..write('id: $id, ')
           ..write('taskId: $taskId, ')
+          ..write('parentStepId: $parentStepId, ')
           ..write('title: $title, ')
           ..write('completedAt: $completedAt, ')
           ..write('sortKey: $sortKey, ')
@@ -2237,6 +2278,7 @@ class StepRow extends DataClass implements Insertable<StepRow> {
   int get hashCode => Object.hash(
     id,
     taskId,
+    parentStepId,
     title,
     completedAt,
     sortKey,
@@ -2251,6 +2293,7 @@ class StepRow extends DataClass implements Insertable<StepRow> {
       (other is StepRow &&
           other.id == this.id &&
           other.taskId == this.taskId &&
+          other.parentStepId == this.parentStepId &&
           other.title == this.title &&
           other.completedAt == this.completedAt &&
           other.sortKey == this.sortKey &&
@@ -2263,6 +2306,7 @@ class StepRow extends DataClass implements Insertable<StepRow> {
 class StepCompanion extends UpdateCompanion<StepRow> {
   final Value<String> id;
   final Value<String> taskId;
+  final Value<String?> parentStepId;
   final Value<String> title;
   final Value<int?> completedAt;
   final Value<int> sortKey;
@@ -2274,6 +2318,7 @@ class StepCompanion extends UpdateCompanion<StepRow> {
   const StepCompanion({
     this.id = const Value.absent(),
     this.taskId = const Value.absent(),
+    this.parentStepId = const Value.absent(),
     this.title = const Value.absent(),
     this.completedAt = const Value.absent(),
     this.sortKey = const Value.absent(),
@@ -2286,6 +2331,7 @@ class StepCompanion extends UpdateCompanion<StepRow> {
   StepCompanion.insert({
     required String id,
     required String taskId,
+    this.parentStepId = const Value.absent(),
     required String title,
     this.completedAt = const Value.absent(),
     this.sortKey = const Value.absent(),
@@ -2303,6 +2349,7 @@ class StepCompanion extends UpdateCompanion<StepRow> {
   static Insertable<StepRow> custom({
     Expression<String>? id,
     Expression<String>? taskId,
+    Expression<String>? parentStepId,
     Expression<String>? title,
     Expression<int>? completedAt,
     Expression<int>? sortKey,
@@ -2315,6 +2362,7 @@ class StepCompanion extends UpdateCompanion<StepRow> {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (taskId != null) 'task_id': taskId,
+      if (parentStepId != null) 'parent_step_id': parentStepId,
       if (title != null) 'title': title,
       if (completedAt != null) 'completed_at': completedAt,
       if (sortKey != null) 'sort_key': sortKey,
@@ -2329,6 +2377,7 @@ class StepCompanion extends UpdateCompanion<StepRow> {
   StepCompanion copyWith({
     Value<String>? id,
     Value<String>? taskId,
+    Value<String?>? parentStepId,
     Value<String>? title,
     Value<int?>? completedAt,
     Value<int>? sortKey,
@@ -2341,6 +2390,7 @@ class StepCompanion extends UpdateCompanion<StepRow> {
     return StepCompanion(
       id: id ?? this.id,
       taskId: taskId ?? this.taskId,
+      parentStepId: parentStepId ?? this.parentStepId,
       title: title ?? this.title,
       completedAt: completedAt ?? this.completedAt,
       sortKey: sortKey ?? this.sortKey,
@@ -2360,6 +2410,9 @@ class StepCompanion extends UpdateCompanion<StepRow> {
     }
     if (taskId.present) {
       map['task_id'] = Variable<String>(taskId.value);
+    }
+    if (parentStepId.present) {
+      map['parent_step_id'] = Variable<String>(parentStepId.value);
     }
     if (title.present) {
       map['title'] = Variable<String>(title.value);
@@ -2393,6 +2446,7 @@ class StepCompanion extends UpdateCompanion<StepRow> {
     return (StringBuffer('StepCompanion(')
           ..write('id: $id, ')
           ..write('taskId: $taskId, ')
+          ..write('parentStepId: $parentStepId, ')
           ..write('title: $title, ')
           ..write('completedAt: $completedAt, ')
           ..write('sortKey: $sortKey, ')
@@ -4516,6 +4570,7 @@ typedef $$TaskTableProcessedTableManager =
 typedef $$StepTableCreateCompanionBuilder = StepCompanion Function({
   required String id,
   required String taskId,
+  Value<String?> parentStepId,
   required String title,
   Value<int?> completedAt,
   Value<int> sortKey,
@@ -4528,6 +4583,7 @@ typedef $$StepTableCreateCompanionBuilder = StepCompanion Function({
 typedef $$StepTableUpdateCompanionBuilder = StepCompanion Function({
   Value<String> id,
   Value<String> taskId,
+  Value<String?> parentStepId,
   Value<String> title,
   Value<int?> completedAt,
   Value<int> sortKey,
@@ -4553,6 +4609,11 @@ class $$StepTableFilterComposer extends Composer<_$AppDb, $StepTable> {
 
   ColumnFilters<String> get taskId => $composableBuilder(
     column: $table.taskId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get parentStepId => $composableBuilder(
+    column: $table.parentStepId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4610,6 +4671,11 @@ class $$StepTableOrderingComposer extends Composer<_$AppDb, $StepTable> {
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get parentStepId => $composableBuilder(
+    column: $table.parentStepId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get title => $composableBuilder(
     column: $table.title,
     builder: (column) => ColumnOrderings(column),
@@ -4659,6 +4725,11 @@ class $$StepTableAnnotationComposer extends Composer<_$AppDb, $StepTable> {
 
   GeneratedColumn<String> get taskId =>
       $composableBuilder(column: $table.taskId, builder: (column) => column);
+
+  GeneratedColumn<String> get parentStepId => $composableBuilder(
+    column: $table.parentStepId,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get title =>
       $composableBuilder(column: $table.title, builder: (column) => column);
@@ -4716,6 +4787,7 @@ class $$StepTableTableManager
               ({
                 Value<String> id = const Value.absent(),
                 Value<String> taskId = const Value.absent(),
+                Value<String?> parentStepId = const Value.absent(),
                 Value<String> title = const Value.absent(),
                 Value<int?> completedAt = const Value.absent(),
                 Value<int> sortKey = const Value.absent(),
@@ -4727,6 +4799,7 @@ class $$StepTableTableManager
               }) => StepCompanion(
                 id: id,
                 taskId: taskId,
+                parentStepId: parentStepId,
                 title: title,
                 completedAt: completedAt,
                 sortKey: sortKey,
@@ -4740,6 +4813,7 @@ class $$StepTableTableManager
               ({
                 required String id,
                 required String taskId,
+                Value<String?> parentStepId = const Value.absent(),
                 required String title,
                 Value<int?> completedAt = const Value.absent(),
                 Value<int> sortKey = const Value.absent(),
@@ -4751,6 +4825,7 @@ class $$StepTableTableManager
               }) => StepCompanion.insert(
                 id: id,
                 taskId: taskId,
+                parentStepId: parentStepId,
                 title: title,
                 completedAt: completedAt,
                 sortKey: sortKey,

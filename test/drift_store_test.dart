@@ -69,6 +69,7 @@ void main() {
           deviceId: 'd',
           payload: {
             'taskId': 't1',
+            'parentStepId': 's0',
             'title': '步骤',
             'completedAt': null,
             'sortKey': 0,
@@ -99,6 +100,8 @@ void main() {
     }
     expect((await store.record('task', 't1'))!.payload['title'], '标题t1');
     expect((await store.record('task', 't1'))!.payload['important'], true);
+    expect(
+        (await store.record('step', 's1'))!.payload['parentStepId'], 's0');
 
     await store.upsert(task('t1', 30, 'd', deleted: true));
     expect((await store.record('task', 't1'))!.deleted, isTrue);
@@ -161,17 +164,44 @@ void main() {
     expect(await store.blobBytes('h1'), bytes);
   });
 
-  test('v1 旧库迁移出 blob_cache 且数据保留', () async {
+  test('v1 旧库迁移出 blob_cache 与 step.parent_step_id 且数据保留', () async {
     final legacy = AppDb(NativeDatabase.memory(setup: (raw) {
       raw.execute('CREATE TABLE sync_meta ("key" TEXT NOT NULL, '
           'value TEXT NOT NULL, PRIMARY KEY ("key"))');
       raw.execute("INSERT INTO sync_meta VALUES ('k', 'v')");
+      raw.execute('CREATE TABLE step (id TEXT NOT NULL PRIMARY KEY, '
+          'task_id TEXT NOT NULL, title TEXT NOT NULL, '
+          'completed_at INTEGER, sort_key INTEGER NOT NULL DEFAULT 0, '
+          'created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, '
+          'deleted INTEGER NOT NULL DEFAULT 0, origin_device TEXT NOT NULL)');
+      raw.execute("INSERT INTO step VALUES ('s1','t1','旧步骤',NULL,0,1,1,0,'d')");
       raw.execute('PRAGMA user_version = 1');
     }));
     final legacyStore = DriftSyncStore(legacy);
     expect(await legacyStore.meta('k'), 'v');
     await legacyStore.putBlob('h2', Uint8List.fromList([9]));
     expect(await legacyStore.blobBytes('h2'), Uint8List.fromList([9]));
+    final old = await legacyStore.record('step', 's1');
+    expect(old!.payload['title'], '旧步骤');
+    expect(old.payload['parentStepId'], isNull);
+    await legacyStore.upsert(SyncRecord(
+      table: 'step',
+      id: 's2',
+      deleted: false,
+      updatedAt: 2,
+      deviceId: 'd',
+      payload: {
+        'taskId': 't1',
+        'parentStepId': 's1',
+        'title': '子步骤',
+        'completedAt': null,
+        'sortKey': 1024,
+        'createdAt': 2,
+      },
+    ));
+    expect(
+        (await legacyStore.record('step', 's2'))!.payload['parentStepId'],
+        's1');
     await legacy.close();
   });
 }

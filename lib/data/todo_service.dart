@@ -215,6 +215,7 @@ class TodoService {
       {Map<String, Object?> changes = const {}, bool deleted = false}) async {
     final payload = {
       'taskId': row.taskId,
+      'parentStepId': row.parentStepId,
       'title': row.title,
       'completedAt': row.completedAt,
       'sortKey': row.sortKey,
@@ -301,15 +302,18 @@ class TodoService {
     final steps = await (db.select(db.step)
           ..where((s) => s.taskId.equals(row.id) & s.deleted.equals(false)))
         .get();
+    final idMap = {for (final s in steps) s.id: const Uuid().v4()};
     for (final s in steps) {
       await store.upsert(SyncRecord(
         table: 'step',
-        id: const Uuid().v4(),
+        id: idMap[s.id]!,
         deleted: false,
         updatedAt: _now,
         deviceId: deviceId,
         payload: {
           'taskId': id,
+          'parentStepId':
+              s.parentStepId == null ? null : idMap[s.parentStepId],
           'title': s.title,
           'completedAt': null,
           'sortKey': s.sortKey,
@@ -422,10 +426,63 @@ class TodoService {
     onChanged();
   }
 
-  Future<String> addStep(String taskId, String title) async {
+  static const int maxStepDepth = 3;
+
+  Future<List<StepRow>> _liveSteps(String taskId) => (db.select(db.step)
+        ..where((s) => s.taskId.equals(taskId) & s.deleted.equals(false)))
+      .get();
+
+  int _stepDepth(StepRow row, Map<String, StepRow> byId) {
+    var depth = 1;
+    var cur = row;
+    while (cur.parentStepId != null && byId.containsKey(cur.parentStepId)) {
+      depth++;
+      cur = byId[cur.parentStepId]!;
+    }
+    return depth;
+  }
+
+  List<StepRow> _stepDescendants(StepRow row, List<StepRow> all) {
+    final childrenOf = <String, List<StepRow>>{};
+    for (final s in all) {
+      if (s.parentStepId != null) {
+        childrenOf.putIfAbsent(s.parentStepId!, () => []).add(s);
+      }
+    }
+    final out = <StepRow>[];
+    final queue = [...?childrenOf[row.id]];
+    while (queue.isNotEmpty) {
+      final s = queue.removeAt(0);
+      out.add(s);
+      queue.addAll(childrenOf[s.id] ?? const []);
+    }
+    return out;
+  }
+
+  Future<String> addStep(String taskId, String title,
+      {String? parentStepId}) async {
+    if (parentStepId != null) {
+      final all = await _liveSteps(taskId);
+      final byId = {for (final s in all) s.id: s};
+      final parent = byId[parentStepId];
+      if (parent == null) {
+        throw ArgumentError('parent step not found: $parentStepId');
+      }
+      final depth = _stepDepth(parent, byId);
+      if (depth >= maxStepDepth) {
+        logInfo('skip, 子步骤超出最大层级, parent: $parentStepId, '
+            'depth: $depth, max: $maxStepDepth');
+        throw ArgumentError('step nesting exceeds $maxStepDepth levels');
+      }
+    }
     final id = const Uuid().v4();
     final maxRow = await (db.select(db.step)
-          ..where((s) => s.taskId.equals(taskId) & s.deleted.equals(false))
+          ..where((s) =>
+              s.taskId.equals(taskId) &
+              s.deleted.equals(false) &
+              (parentStepId == null
+                  ? s.parentStepId.isNull()
+                  : s.parentStepId.equals(parentStepId)))
           ..orderBy([(s) => OrderingTerm.desc(s.sortKey)])
           ..limit(1))
         .getSingleOrNull();
@@ -437,6 +494,7 @@ class TodoService {
       deviceId: deviceId,
       payload: {
         'taskId': taskId,
+        'parentStepId': parentStepId,
         'title': title,
         'completedAt': null,
         'sortKey': (maxRow?.sortKey ?? 0) + sortGap,
@@ -447,13 +505,32 @@ class TodoService {
     return id;
   }
 
-  Future<void> toggleStep(StepRow row) => _putStep(row,
-      changes: {'completedAt': row.completedAt == null ? _now : null});
+  Future<void> toggleStep(StepRow row) async {
+    final completing = row.completedAt == null;
+    await _putStep(row, changes: {'completedAt': completing ? _now : null});
+    if (!completing) {
+      return;
+    }
+    final pending = _stepDescendants(row, await _liveSteps(row.taskId))
+        .where((s) => s.completedAt == null)
+        .toList();
+    for (final s in pending) {
+      await _putStep(s, changes: {'completedAt': _now});
+    }
+  }
 
   Future<void> renameStep(StepRow row, String title) =>
       _putStep(row, changes: {'title': title});
 
-  Future<void> deleteStep(StepRow row) => _putStep(row, deleted: true);
+  Future<void> deleteStep(StepRow row) async {
+    final children = (await _liveSteps(row.taskId))
+        .where((s) => s.parentStepId == row.id)
+        .toList();
+    for (final c in children) {
+      await _putStep(c, changes: {'parentStepId': row.parentStepId});
+    }
+    await _putStep(row, deleted: true);
+  }
 
   Map<String, Object?> _attachmentPayload(AttachmentRow r) => {
         'taskId': r.taskId,

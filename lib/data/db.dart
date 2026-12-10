@@ -66,6 +66,7 @@ class Task extends Table {
 class Step extends Table {
   TextColumn get id => text()();
   TextColumn get taskId => text()();
+  TextColumn get parentStepId => text().nullable()();
   TextColumn get title => text()();
   IntColumn get completedAt => integer().nullable()();
   IntColumn get sortKey => integer().withDefault(const Constant(0))();
@@ -150,13 +151,16 @@ class AppDb extends _$AppDb {
   AppDb(super.e);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
         onUpgrade: (m, from, to) async {
           if (from < 2) {
             await m.createTable(blobCache);
+          }
+          if (from < 3) {
+            await m.addColumn(step, step.parentStepId);
           }
         },
       );

@@ -30,6 +30,9 @@ void main() {
   Future<TaskRow> taskRow(String id) =>
       (db.select(db.task)..where((t) => t.id.equals(id))).getSingle();
 
+  Future<StepRow> stepRow(String id) =>
+      (db.select(db.step)..where((s) => s.id.equals(id))).getSingle();
+
   Future<TaskListRow> listRow(String id) =>
       (db.select(db.taskList)..where((t) => t.id.equals(id))).getSingle();
 
@@ -129,6 +132,102 @@ void main() {
     expect(steps.map((s) => s.title).toSet(), {'热身', '拉伸'});
     expect(steps.every((s) => s.completedAt == null), isTrue);
     expect(steps.every((s) => s.id != s1), isTrue);
+  });
+
+  test('子步骤三级封顶, 第四级与不存在父级拒绝', () async {
+    await service.seedDefaultList();
+    final t = await service.addTask(
+        listId: TodoService.defaultListId, title: 't');
+    final s1 = await service.addStep(t, '一');
+    final s2 = await service.addStep(t, '二', parentStepId: s1);
+    final s3 = await service.addStep(t, '三', parentStepId: s2);
+    expect((await stepRow(s2)).parentStepId, s1);
+    expect((await stepRow(s3)).parentStepId, s2);
+    await expectLater(
+        service.addStep(t, '四', parentStepId: s3), throwsArgumentError);
+    await expectLater(
+        service.addStep(t, '孤', parentStepId: 'nope'), throwsArgumentError);
+  });
+
+  test('子步骤 sortKey 在同父兄弟间递增', () async {
+    await service.seedDefaultList();
+    final t = await service.addTask(
+        listId: TodoService.defaultListId, title: 't');
+    final r1 = await service.addStep(t, '根一');
+    final c1 = await service.addStep(t, '子一', parentStepId: r1);
+    final c2 = await service.addStep(t, '子二', parentStepId: r1);
+    final r2 = await service.addStep(t, '根二');
+    expect((await stepRow(c1)).sortKey, TodoService.sortGap);
+    expect((await stepRow(c2)).sortKey, 2 * TodoService.sortGap);
+    expect((await stepRow(r2)).sortKey, 2 * TodoService.sortGap);
+  });
+
+  test('完成父步骤带完全部子孙, 取消父不联动子', () async {
+    await service.seedDefaultList();
+    final t = await service.addTask(
+        listId: TodoService.defaultListId, title: 't');
+    final s1 = await service.addStep(t, '一');
+    final s2 = await service.addStep(t, '二', parentStepId: s1);
+    final s3 = await service.addStep(t, '三', parentStepId: s2);
+    final other = await service.addStep(t, '另');
+
+    await service.toggleStep(await stepRow(s1));
+    expect((await stepRow(s1)).completedAt, isNotNull);
+    expect((await stepRow(s2)).completedAt, isNotNull);
+    expect((await stepRow(s3)).completedAt, isNotNull);
+    expect((await stepRow(other)).completedAt, isNull);
+
+    await service.toggleStep(await stepRow(s1));
+    expect((await stepRow(s1)).completedAt, isNull);
+    expect((await stepRow(s2)).completedAt, isNotNull);
+    expect((await stepRow(s3)).completedAt, isNotNull);
+
+    await service.toggleStep(await stepRow(s3));
+    expect((await stepRow(s3)).completedAt, isNull);
+    expect((await stepRow(s2)).completedAt, isNotNull);
+  });
+
+  test('删除父步骤子升一层, 删顶层子变根', () async {
+    await service.seedDefaultList();
+    final t = await service.addTask(
+        listId: TodoService.defaultListId, title: 't');
+    final s1 = await service.addStep(t, '一');
+    final s2 = await service.addStep(t, '二', parentStepId: s1);
+    final s3 = await service.addStep(t, '三', parentStepId: s2);
+
+    await service.deleteStep(await stepRow(s2));
+    expect((await store.record('step', s2))!.deleted, isTrue);
+    expect((await stepRow(s3)).parentStepId, s1);
+
+    await service.deleteStep(await stepRow(s1));
+    expect((await stepRow(s3)).parentStepId, isNull);
+    expect((await service.watchSteps(t).first).map((s) => s.id), [s3]);
+  });
+
+  test('完成重复任务克隆保留子步骤层级且映射新 id', () async {
+    await service.seedDefaultList();
+    final id = await service.addTask(
+        listId: TodoService.defaultListId, title: '晨跑');
+    await service.setDue(await taskRow(id), ms(2026, 1, 1));
+    await service.setRepeat(await taskRow(id), const RepeatRule(type: 'daily'));
+    final s1 = await service.addStep(id, '热身');
+    final s2 = await service.addStep(id, '压腿', parentStepId: s1);
+
+    await service.toggleComplete(await taskRow(id));
+
+    final rows = await service
+        .watchTasks('list', listId: TodoService.defaultListId)
+        .first;
+    final next = rows.firstWhere((r) => r.id != id);
+    final steps = await service.watchSteps(next.id).first;
+    expect(steps.length, 2);
+    final parent = steps.firstWhere((s) => s.title == '热身');
+    final child = steps.firstWhere((s) => s.title == '压腿');
+    expect(parent.parentStepId, isNull);
+    expect(child.parentStepId, parent.id);
+    expect(parent.id, isNot(s1));
+    expect(child.id, isNot(s2));
+    expect(steps.every((s) => s.completedAt == null), isTrue);
   });
 
   test('删除任务级联步骤墓碑', () async {

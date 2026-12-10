@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -43,6 +44,9 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   final _notesFocus = FocusNode();
   final _stepController = TextEditingController();
   final _stepFocus = FocusNode();
+  final _draftController = TextEditingController();
+  final _draftFocus = FocusNode();
+  String? _draftParentId;
   StreamSubscription<TaskRow?>? _sub;
   TaskRow? _row;
   Timer? _titleDebounce;
@@ -68,6 +72,11 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     _notesFocus.addListener(() {
       if (!_notesFocus.hasFocus) {
         _flushNotes();
+      }
+    });
+    _draftFocus.addListener(() {
+      if (!_draftFocus.hasFocus) {
+        _commitDraft();
       }
     });
     _sub = service.watchTask(widget.taskId).listen((row) {
@@ -103,6 +112,8 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     _notesFocus.dispose();
     _stepController.dispose();
     _stepFocus.dispose();
+    _draftController.dispose();
+    _draftFocus.dispose();
     super.dispose();
   }
 
@@ -168,6 +179,96 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     await service.addStep(row.id, title);
     _stepController.clear();
     _stepFocus.requestFocus();
+  }
+
+  void _startDraft(String parentId) {
+    _commitDraft();
+    setState(() => _draftParentId = parentId);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _draftParentId == parentId) {
+        _draftFocus.requestFocus();
+      }
+    });
+  }
+
+  void _commitDraft() {
+    final parent = _draftParentId;
+    final row = _row;
+    if (parent == null || row == null) {
+      return;
+    }
+    final title = _draftController.text.trim();
+    setState(() => _draftParentId = null);
+    _draftController.clear();
+    if (title.isEmpty) {
+      return;
+    }
+    service.addStep(row.id, title, parentStepId: parent);
+  }
+
+  List<Widget> _stepTiles(List<StepRow> steps) {
+    final childrenOf = <String?, List<StepRow>>{};
+    for (final s in steps) {
+      childrenOf.putIfAbsent(s.parentStepId, () => []).add(s);
+    }
+    final out = <Widget>[];
+    void visit(StepRow s, int depth) {
+      out.add(_StepTile(
+          key: ValueKey('step-${s.id}'),
+          service: service,
+          step: s,
+          depth: depth,
+          onAddChild: () => _startDraft(s.id)));
+      for (final c in childrenOf[s.id] ?? const <StepRow>[]) {
+        visit(c, depth + 1);
+      }
+      if (_draftParentId == s.id) {
+        out.add(_draftTile(depth + 1));
+      }
+    }
+
+    for (final s in childrenOf[null] ?? const <StepRow>[]) {
+      visit(s, 1);
+    }
+    return out;
+  }
+
+  Widget _draftTile(int depth) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      key: const ValueKey('step-draft'),
+      padding: EdgeInsets.fromLTRB(TSpacing.lg * depth, TSpacing.xs / 2,
+          TSpacing.lg, TSpacing.xs / 2),
+      child: Material(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(TRadius.md),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+              horizontal: TSpacing.sm, vertical: TSpacing.xs),
+          child: Row(children: [
+            IconButton(
+              tooltip: '',
+              visualDensity: VisualDensity.compact,
+              onPressed: null,
+              icon: Icon(Icons.circle_outlined,
+                  size: 20, color: scheme.onSurfaceVariant),
+            ),
+            Expanded(
+              child: TextField(
+                controller: _draftController,
+                focusNode: _draftFocus,
+                decoration: const InputDecoration(
+                  border: InputBorder.none,
+                  isDense: true,
+                  hintText: '子步骤',
+                ),
+                onSubmitted: (_) => _commitDraft(),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
   }
 
   Future<void> _pickDue() async {
@@ -625,6 +726,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
         const SingleActivator(LogicalKeyboardKey.escape): () {
           _flushTitle();
           _flushNotes();
+          _commitDraft();
           Navigator.of(context).maybePop();
         },
       },
@@ -683,13 +785,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                       stream: service.watchSteps(row.id),
                       builder: (context, snap) {
                         final steps = snap.data ?? const [];
-                        return Column(children: [
-                          for (final s in steps)
-                            _StepTile(
-                                key: ValueKey('step-${s.id}'),
-                                service: service,
-                                step: s),
-                        ]);
+                        return Column(children: _stepTiles(steps));
                       },
                     ),
                     Padding(
@@ -823,10 +919,16 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
 
 class _StepTile extends StatefulWidget {
   const _StepTile(
-      {super.key, required this.service, required this.step});
+      {super.key,
+      required this.service,
+      required this.step,
+      required this.depth,
+      required this.onAddChild});
 
   final TodoService service;
   final StepRow step;
+  final int depth;
+  final VoidCallback onAddChild;
 
   @override
   State<_StepTile> createState() => _StepTileState();
@@ -878,14 +980,46 @@ class _StepTileState extends State<_StepTile> {
     widget.service.renameStep(widget.step, v);
   }
 
+  Future<void> _menu(Offset pos) async {
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy),
+      items: [
+        if (widget.depth < TodoService.maxStepDepth)
+          const PopupMenuItem(value: 'add', child: Text('添加子步骤')),
+        PopupMenuItem(
+            value: 'delete',
+            child: Text('删除',
+                style: TextStyle(color: Theme.of(context).colorScheme.error))),
+      ],
+    );
+    if (!mounted || action == null) {
+      return;
+    }
+    switch (action) {
+      case 'add':
+        widget.onAddChild();
+      case 'delete':
+        widget.service.deleteStep(widget.step);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final completed = widget.step.completedAt != null;
     return Padding(
-      padding: const EdgeInsets.symmetric(
-          horizontal: TSpacing.lg, vertical: TSpacing.xs / 2),
-      child: Material(
+      padding: EdgeInsets.fromLTRB(TSpacing.lg * widget.depth,
+          TSpacing.xs / 2, TSpacing.lg, TSpacing.xs / 2),
+      child: Listener(
+        onPointerDown: (d) {
+          if (d.buttons == kSecondaryButton) {
+            _menu(d.position);
+          }
+        },
+        child: GestureDetector(
+        onLongPressStart: (d) => _menu(d.globalPosition),
+        child: Material(
         color: scheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(TRadius.md),
         child: Padding(
@@ -935,6 +1069,8 @@ class _StepTileState extends State<_StepTile> {
             ),
           ]),
         ),
+      ),
+      ),
       ),
     );
   }
