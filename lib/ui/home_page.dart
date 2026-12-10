@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/app_log.dart';
 import '../data/db.dart';
 import '../data/todo_service.dart';
 import '../state/app_state.dart';
@@ -37,8 +40,10 @@ class _HomePageState extends State<HomePage> {
     ('all', '任务', Icons.home_outlined),
   ];
 
-  String _view = 'myDay';
-  String? _listId;
+  late String _view;
+  late String? _listId;
+  bool _listMissingCheckPending = false;
+  StreamSubscription<List<TaskListRow>>? _listsSub;
   bool _showCompleted = false;
   final _addController = TextEditingController();
   final _addFocus = FocusNode();
@@ -50,8 +55,11 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    _view = widget.appState.view;
+    _listId = widget.appState.listId;
     _seenSyncAt = widget.controller.lastSyncAt;
     widget.controller.addListener(_syncListener);
+    _listsSub = service.watchLists().listen(_onListsChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         checkUpdateSilently(widget.controller.store, context);
@@ -62,9 +70,34 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     widget.controller.removeListener(_syncListener);
+    _listsSub?.cancel();
     _addController.dispose();
     _addFocus.dispose();
     super.dispose();
+  }
+
+  Future<void> _onListsChanged(List<TaskListRow> lists) async {
+    if (_listMissingCheckPending ||
+        _view != 'list' ||
+        lists.any((l) => l.id == _listId)) {
+      return;
+    }
+    _listMissingCheckPending = true;
+    final id = _listId!;
+    final row = await service.watchList(id).first;
+    _listMissingCheckPending = false;
+    if (!mounted || _view != 'list' || _listId != id) {
+      return;
+    }
+    if (row != null && !row.deleted) {
+      return;
+    }
+    logInfo('skip, 当前清单已删回落我的一天, listId: $id');
+    setState(() {
+      _view = 'myDay';
+      _listId = null;
+    });
+    await widget.appState.resetOpenLocation();
   }
 
   void _syncListener() {
@@ -194,6 +227,7 @@ class _HomePageState extends State<HomePage> {
             _view = 'myDay';
             _listId = null;
           });
+          await widget.appState.resetOpenLocation();
         }
       }
     }
@@ -207,6 +241,7 @@ class _HomePageState extends State<HomePage> {
         _view = 'list';
         _listId = id;
       });
+      await widget.appState.setOpenLocation('list', id);
     }
   }
 
@@ -292,10 +327,13 @@ class _HomePageState extends State<HomePage> {
                 icon: icon,
                 label: label,
                 selected: _view == key,
-                onTap: () => setState(() {
-                  _view = key;
-                  _listId = null;
-                }),
+                onTap: () {
+                  setState(() {
+                    _view = key;
+                    _listId = null;
+                  });
+                  widget.appState.setOpenLocation(key, null);
+                },
               ),
             const Padding(
               padding: EdgeInsets.fromLTRB(
@@ -307,10 +345,13 @@ class _HomePageState extends State<HomePage> {
                 icon: Icons.format_list_bulleted,
                 label: l.title,
                 selected: _view == 'list' && _listId == l.id,
-                onTap: () => setState(() {
-                  _view = 'list';
-                  _listId = l.id;
-                }),
+                onTap: () {
+                  setState(() {
+                    _view = 'list';
+                    _listId = l.id;
+                  });
+                  widget.appState.setOpenLocation('list', l.id);
+                },
                 onMenu: (pos) => _listMenu(l, pos),
               ),
             _navTile(

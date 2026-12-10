@@ -32,7 +32,7 @@
 - `lib/update/` + `lib/app_version.dart`：静默更新（照 onenote 先例，公开仓 GitHub releases 渠道）。update_checker（`afret0/todo` latest API、三段版本比较、`shouldUpdate` 跳过版本只压住该版本、`assetFor` mac=.dmg/android=.apk/windows=_windows.zip，linux/web 无匹配降级打开发布页）、update_download（`SilentUpdateDownload` 后台静默下载不阻塞 UI、同大小已下载复用、generation 防竞态）、update_flow（启动 post-frame 检查 + 设置页手动检查，跳过版本存 sync_meta `updateSkippedVersion`）、update_installer 条件导入（io mac dmg 挂载拷出替换 / android MethodChannel `todo/update` installApk+FileProvider / windows zip；web/stub 降级；downloadUpdate 三端签名带 idleTimeout 默认 30s，正文流停滞报错删半截文件可重试——照 rssReader 先例，守卫 test/update/update_installer_io_test.dart 真 socket 停滞测试）、ui/update_dialog（下载完成手动「立即更新」确认）。当前版本读 `pubspec.yaml` asset（`loadAppVersion`）。
 - `tool/gen_icons.py`：像素 logo 单一真源 `assets/logo_source.png`（1254²，NEAREST），生成 mac/android/web/windows 全端图标 + `assets/logo.png`。**源已是透明圆角成品（shaped，四角 alpha=0，如青绿描边+深底环状 logo）时跳过二次圆角**，否则 mac r185/logo r113 会裁切描边角；full-bleed 源才走标准圆角。改 logo 后必须重跑且核验 mac1024 半透明像素=0。
 - 平台基建：macos 两份 entitlements 均已加 network.client；android main/AndroidManifest.xml 已声明 INTERNET（release 必需，模板只给 debug）+ REQUEST_INSTALL_PACKAGES + FileProvider（authority `${applicationId}.update_provider`，res/xml/update_file_paths.xml cache-path）；MainActivity MethodChannel `todo/update`（installApk 无权限时跳系统设置回 `need_permission`、openUrl）。
-- `test/helpers/`：MemorySyncStore、FakeBackend——ops 序列用于断言「无全量读取、先段后 head」，onGet 钩子模拟压实竞态。widget 测试用真 `NativeDatabase.memory()`，drift 首帧/写入等真实异步一律包 `tester.runAsync`，teardown（controller.dispose → pump 20ms → db.close）在测试体内。
+- `test/helpers/`：MemorySyncStore、FakeBackend——ops 序列用于断言「无全量读取、先段后 head」，onGet 钩子模拟压实竞态。widget 测试用真 `NativeDatabase.memory()`，init/首帧等真实异步包 `tester.runAsync`；**树上有活 drift 流订阅时写库必须在 fake zone 直接 await（runAsync 内写库会毒化该窗口后续读操作致 0% CPU 挂死，1.0.11 实测），写后 runAsync 短延时 + 两帧 pump 再断言**；teardown（controller.dispose → pump 20ms → db.close）在测试体内。
 - SigV4 用 AWS 官方 GET Object 示例向量测试（`test/s3_signer_test.dart`），改签名器不得改期望值。
 - 后端测试用 `MockClient`，不触网；WebDAV 的 PUT 409 → 逐级 MKCOL 重试是坚果云兼容路径，保留。
 
@@ -40,4 +40,4 @@
 
 对齐 Microsoft To Do（用户拍板）：清单/分组、任务+步骤、我的一天（每日清空）、重要、到期/提醒、备注、重复、已完成、手动排序。UI 遵守全局 Flutter 设计语言规矩（tokens、暗色默认、列表卡片、可点击小手等）。
 
-已实现（1.0.6）：清单 CRUD、任务+步骤 CRUD、我的一天/重要/到期/重复/备注/已完成/手动排序、重复间隔固定 1（自定义间隔未做）、中性双主题+柔光背景填充设置、像素 logo 全端图标、同步禁根目录自动 /todo、静默更新（GitHub releases，mac dmg/android apk/windows zip 应用内安装，启动检查+手动检查+跳过版本+后台静默下载+手动安装确认）、附件（任意类型多选、25MB 上限、内容寻址 blob 同步、按需下载、打开/另存为/删除、孤儿 blob 超窗清理、空远端保护）。待做：本地通知提醒（flutter_local_notifications）、搜索、分组 UI、内置 CJK 字体。
+已实现（1.0.6）：清单 CRUD、任务+步骤 CRUD、我的一天/重要/到期/重复/备注/已完成/手动排序、重复间隔固定 1（自定义间隔未做）、中性双主题+柔光背景填充设置、像素 logo 全端图标、同步禁根目录自动 /todo、静默更新（GitHub releases，mac dmg/android apk/windows zip 应用内安装，启动检查+手动检查+跳过版本+后台静默下载+手动安装确认）、附件（任意类型多选、25MB 上限、内容寻址 blob 同步、按需下载、打开/另存为/删除、孤儿 blob 超窗清理、空远端保护）、打开位置记忆（AppState view/listId 存本机 sync_meta uiView/uiListId，每设备独立不同步；重启恢复视图/清单，只记手动打开，清单被删含远端删除回落我的一天并清记忆）。待做：本地通知提醒（flutter_local_notifications）、搜索、分组 UI、内置 CJK 字体。

@@ -155,4 +155,53 @@ void main() {
     expect(app.paneOpaque(false), isFalse);
     expect(app.cardOpaque, isTrue);
   });
+
+  test('打开位置缺省我的一天且切换落库重启保留', () async {
+    await app.init();
+    expect(app.view, AppState.openViewDefault);
+    expect(app.listId, isNull);
+    await app.setOpenLocation('important', null);
+    expect(store.metas[uiViewSettingKey], 'important');
+    final smart = await fresh();
+    expect(smart.view, 'important');
+    expect(smart.listId, isNull);
+    await smart.setOpenLocation('list', 'l1');
+    expect(store.metas[uiViewSettingKey], 'list');
+    expect(store.metas[uiListIdSettingKey], 'l1');
+    final list = await fresh();
+    expect(list.view, 'list');
+    expect(list.listId, 'l1');
+    await list.setOpenLocation('all', 'l1');
+    expect(store.metas[uiListIdSettingKey], '');
+    final all = await fresh();
+    expect(all.view, 'all');
+    expect(all.listId, isNull);
+  });
+
+  test('打开位置非法存量回退默认且未知不写入', () async {
+    store.metas[uiViewSettingKey] = 'bogus';
+    await app.init();
+    expect(app.view, AppState.openViewDefault);
+    store.metas[uiViewSettingKey] = 'list';
+    store.metas[uiListIdSettingKey] = '';
+    final missingId = await fresh();
+    expect(missingId.view, AppState.openViewDefault);
+    await app.setOpenLocation('bogus', null);
+    expect(app.view, AppState.openViewDefault);
+    await app.setOpenLocation('list', null);
+    expect(app.view, AppState.openViewDefault);
+  });
+
+  test('打开位置重置清键重启回默认', () async {
+    await app.init();
+    await app.setOpenLocation('list', 'l1');
+    await app.resetOpenLocation();
+    expect(app.view, AppState.openViewDefault);
+    expect(app.listId, isNull);
+    expect(store.metas[uiViewSettingKey], '');
+    expect(store.metas[uiListIdSettingKey], '');
+    final next = await fresh();
+    expect(next.view, AppState.openViewDefault);
+    expect(next.listId, isNull);
+  });
 }

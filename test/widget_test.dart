@@ -216,4 +216,145 @@ void main() {
     await tester.pump(const Duration(milliseconds: 20));
     await tester.runAsync(() => db.close());
   });
+
+  testWidgets('重启恢复上次打开的视图', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final db = AppDb(NativeDatabase.memory());
+    final store = DriftSyncStore(db);
+    var controller = SyncController(store: store);
+    var appState = AppState(store);
+    late TodoService service;
+    await tester.runAsync(() async {
+      await controller.init();
+      await appState.init();
+      service = TodoService(
+          db: db,
+          store: store,
+          deviceId: controller.deviceId!,
+          onChanged: controller.markLocalChanged);
+      await service.seedDefaultList();
+    });
+    await tester.pumpWidget(TodoApp(
+        controller: controller, service: service, appState: appState));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+
+    await tester.tap(find.text('重要'));
+    await tester.pump();
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+    expect(appState.view, 'important');
+
+    controller.dispose();
+    appState.dispose();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+
+    controller = SyncController(store: store);
+    appState = AppState(store);
+    await tester.runAsync(() async {
+      await controller.init();
+      await appState.init();
+    });
+    await tester.pumpWidget(TodoApp(
+        controller: controller, service: service, appState: appState));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+
+    expect(
+        find.descendant(
+            of: find.byType(AppBar), matching: find.text('重要')),
+        findsOneWidget);
+
+    controller.dispose();
+    appState.dispose();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(() => db.close());
+  });
+
+  testWidgets('选中清单被删后回落我的一天且重启不复活', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final db = AppDb(NativeDatabase.memory());
+    final store = DriftSyncStore(db);
+    var controller = SyncController(store: store);
+    var appState = AppState(store);
+    late TodoService service;
+    late String listId;
+    await tester.runAsync(() async {
+      await controller.init();
+      await appState.init();
+      service = TodoService(
+          db: db,
+          store: store,
+          deviceId: controller.deviceId!,
+          onChanged: controller.markLocalChanged);
+      await service.seedDefaultList();
+      listId = await service.addList('工作');
+    });
+    await tester.pumpWidget(TodoApp(
+        controller: controller, service: service, appState: appState));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+
+    await tester.tap(find.text('工作'));
+    await tester.pump();
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+    expect(appState.view, 'list');
+    expect(appState.listId, listId);
+
+    final rows = await (db.select(db.taskList)
+          ..where((t) => t.id.equals(listId)))
+        .get();
+    await service.deleteList(rows.single);
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+    }
+    expect(appState.view, AppState.openViewDefault);
+    expect(
+        find.descendant(
+            of: find.byType(AppBar), matching: find.text('我的一天')),
+        findsOneWidget);
+
+    controller.dispose();
+    appState.dispose();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+
+    controller = SyncController(store: store);
+    appState = AppState(store);
+    await tester.runAsync(() async {
+      await controller.init();
+      await appState.init();
+    });
+    await tester.pumpWidget(TodoApp(
+        controller: controller, service: service, appState: appState));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+
+    expect(appState.view, AppState.openViewDefault);
+    expect(
+        find.descendant(
+            of: find.byType(AppBar), matching: find.text('我的一天')),
+        findsOneWidget);
+
+    controller.dispose();
+    appState.dispose();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(() => db.close());
+  });
 }

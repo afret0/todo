@@ -7,6 +7,8 @@ import '../data/bg_theme.dart';
 import '../sync/store.dart';
 
 const uiDarkSettingKey = 'uiDark';
+const uiViewSettingKey = 'uiView';
+const uiListIdSettingKey = 'uiListId';
 
 class AppState extends ChangeNotifier {
   AppState(this.store);
@@ -17,6 +19,12 @@ class AppState extends ChangeNotifier {
   static const bgScopeFull = 'full';
   static const bgScopeEmpty = 'empty';
   static const bgScopeDefault = bgScopeFull;
+
+  static const openViewDefault = 'myDay';
+  static const knownOpenViews = {'myDay', 'important', 'planned', 'all', 'list'};
+
+  String view = openViewDefault;
+  String? listId;
 
   bool dark = true;
   String themeId = shellBgRandom;
@@ -55,6 +63,19 @@ class AppState extends ChangeNotifier {
         shapes = sanitized.isEmpty ? <String>{} : sanitized.split(',').toSet();
       }
     }
+    final savedView = await store.meta(uiViewSettingKey);
+    final savedListId = await store.meta(uiListIdSettingKey);
+    if (savedView != null && savedView.isNotEmpty) {
+      if (knownOpenViews.contains(savedView) &&
+          (savedView != 'list' ||
+              (savedListId != null && savedListId.isNotEmpty))) {
+        view = savedView;
+        listId = savedView == 'list' ? savedListId : null;
+      } else {
+        logInfo(
+            'skip, 打开位置存量非法回退默认, view: $savedView, listId: ${savedListId ?? '(无)'}, fallback: $openViewDefault');
+      }
+    }
     if (themeId == shellBgRandom) {
       logInfo('hit, 启动重随随机背景, savedTheme: ${savedTheme ?? '(未设置)'}');
       await randomize();
@@ -74,6 +95,38 @@ class AppState extends ChangeNotifier {
       !bgActive || (scope == bgScopeEmpty && hasTasks);
 
   bool get cardOpaque => !bgActive || scope != bgScopeFull;
+
+  Future<void> setOpenLocation(String nextView, String? nextListId) async {
+    if (!knownOpenViews.contains(nextView) ||
+        (nextView == 'list' && (nextListId == null || nextListId.isEmpty))) {
+      logInfo(
+          'skip, 未知打开位置不写入, view: $nextView, listId: ${nextListId ?? '(无)'}');
+      return;
+    }
+    final normalizedListId = nextView == 'list' ? nextListId : null;
+    if (nextView == view && normalizedListId == listId) {
+      return;
+    }
+    logInfo(
+        'done, 打开位置已更新, $view:${listId ?? '-'} -> $nextView:${normalizedListId ?? '-'}');
+    view = nextView;
+    listId = normalizedListId;
+    await store.setMeta(uiViewSettingKey, view);
+    await store.setMeta(uiListIdSettingKey, listId ?? '');
+    notifyListeners();
+  }
+
+  Future<void> resetOpenLocation() async {
+    if (view == openViewDefault && listId == null) {
+      return;
+    }
+    logInfo('done, 打开位置已重置, $view:${listId ?? '-'} -> $openViewDefault');
+    view = openViewDefault;
+    listId = null;
+    await store.setMeta(uiViewSettingKey, '');
+    await store.setMeta(uiListIdSettingKey, '');
+    notifyListeners();
+  }
 
   Future<void> setDark(bool value) async {
     if (value == dark) {
