@@ -1,4 +1,6 @@
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo/data/db.dart';
@@ -356,5 +358,83 @@ void main() {
     appState.dispose();
     await tester.pump(const Duration(milliseconds: 20));
     await tester.runAsync(() => db.close());
+  });
+
+  testWidgets('侧栏清单手柄拖动排序', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final db = AppDb(NativeDatabase.memory());
+    final store = DriftSyncStore(db);
+    final controller = SyncController(store: store);
+    final appState = AppState(store);
+    late TodoService service;
+    late String workId;
+    late String readId;
+    await tester.runAsync(() async {
+      await controller.init();
+      await appState.init();
+      service = TodoService(
+          db: db,
+          store: store,
+          deviceId: controller.deviceId!,
+          onChanged: controller.markLocalChanged);
+      await service.seedDefaultList();
+      workId = await service.addList('工作');
+      readId = await service.addList('稍后读');
+    });
+    await tester.pumpWidget(TodoApp(
+        controller: controller, service: service, appState: appState));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+
+    final readKey = ValueKey('list-$readId');
+    final workKey = ValueKey('list-$workId');
+    final handle = find.descendant(
+        of: find.byKey(readKey), matching: find.byIcon(Icons.drag_handle));
+    expect(handle, findsOneWidget);
+    Opacity handleOpacity() => tester.widget<Opacity>(
+        find.ancestor(of: handle, matching: find.byType(Opacity)).first);
+    expect(handleOpacity().opacity, 0);
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.text('稍后读')));
+    await tester.pump();
+    expect(handleOpacity().opacity, 1);
+
+    final handleCenter = tester.getCenter(handle);
+    final rowHeight = tester.getRect(find.byKey(readKey)).height;
+    final drag = await tester.startGesture(handleCenter);
+    await drag.moveTo(handleCenter - Offset(0, rowHeight * 0.75));
+    await tester.pump();
+    await drag.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    late List<String> order;
+    await tester.runAsync(() async {
+      for (var i = 0; i < 100; i++) {
+        order = (await service.watchLists().first).map((l) => l.id).toList();
+        if (order.join(',') ==
+            '${TodoService.defaultListId},$readId,$workId') {
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    });
+    expect(order, [TodoService.defaultListId, readId, workId]);
+    await tester.pump();
+    expect(tester.getTopLeft(find.byKey(readKey)).dy,
+        lessThan(tester.getTopLeft(find.byKey(workKey)).dy));
+
+    controller.dispose();
+    appState.dispose();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(() => db.close());
+    debugDefaultTargetPlatformOverride = null;
   });
 }

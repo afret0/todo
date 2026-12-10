@@ -53,6 +53,7 @@ class _HomePageState extends State<HomePage> {
   final _addFocus = FocusNode();
   String? _seenError;
   int? _seenSyncAt;
+  String? _hoverListId;
 
   TodoService get service => widget.service;
 
@@ -282,11 +283,14 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _navTile(
-      {required IconData icon,
+      {Key? key,
+      required IconData icon,
       required String label,
       required bool selected,
       required VoidCallback onTap,
-      void Function(Offset)? onMenu}) {
+      void Function(Offset)? onMenu,
+      void Function(bool)? onHover,
+      Widget? trailing}) {
     final scheme = Theme.of(context).colorScheme;
     final tile = Padding(
       padding: const EdgeInsets.symmetric(
@@ -319,18 +323,77 @@ class _HomePageState extends State<HomePage> {
                           color: selected ? scheme.primary : null,
                           fontWeight:
                               selected ? FontWeight.w600 : FontWeight.w400))),
+              ?trailing,
             ]),
           ),
         ),
       ),
     );
-    if (onMenu == null) {
-      return tile;
+    Widget result = tile;
+    if (onMenu != null) {
+      result = GestureDetector(
+        onSecondaryTapDown: (d) => onMenu(d.globalPosition),
+        onLongPressStart: (d) => onMenu(d.globalPosition),
+        child: result,
+      );
     }
-    return GestureDetector(
-      onSecondaryTapDown: (d) => onMenu(d.globalPosition),
-      onLongPressStart: (d) => onMenu(d.globalPosition),
-      child: tile,
+    if (onHover != null) {
+      result = MouseRegion(
+        onEnter: (_) => onHover(true),
+        onExit: (_) => onHover(false),
+        child: result,
+      );
+    }
+    if (key != null) {
+      result = KeyedSubtree(key: key, child: result);
+    }
+    return result;
+  }
+
+  Widget _listNavTile(TaskListRow l, int index) {
+    final scheme = Theme.of(context).colorScheme;
+    final mobile = defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+    final handleVisible = mobile || _hoverListId == l.id;
+    return _navTile(
+      key: ValueKey('list-${l.id}'),
+      icon: Icons.format_list_bulleted,
+      label: l.title,
+      selected: _view == 'list' && _listId == l.id,
+      onTap: () {
+        setState(() {
+          _view = 'list';
+          _listId = l.id;
+        });
+        widget.appState.setOpenLocation('list', l.id);
+      },
+      onMenu: (pos) => _listMenu(l, pos),
+      onHover: (entered) {
+        if (entered) {
+          if (_hoverListId != l.id) {
+            setState(() => _hoverListId = l.id);
+          }
+        } else if (_hoverListId == l.id) {
+          setState(() => _hoverListId = null);
+        }
+      },
+      trailing: IgnorePointer(
+        ignoring: !handleVisible,
+        child: Opacity(
+          opacity: handleVisible ? 1 : 0,
+          child: GestureDetector(
+            onLongPress: () {},
+            child: ReorderableDragStartListener(
+              index: index,
+              child: Padding(
+                padding: const EdgeInsets.all(TSpacing.xs),
+                child: Icon(Icons.drag_handle,
+                    size: 18, color: scheme.onSurfaceVariant),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -376,19 +439,23 @@ class _HomePageState extends State<HomePage> {
                   TSpacing.lg, TSpacing.lg, TSpacing.lg, TSpacing.xs),
               child: Text('清单', style: TextStyle(fontSize: 12)),
             ),
-            for (final l in lists)
-              _navTile(
-                icon: Icons.format_list_bulleted,
-                label: l.title,
-                selected: _view == 'list' && _listId == l.id,
-                onTap: () {
-                  setState(() {
-                    _view = 'list';
-                    _listId = l.id;
-                  });
-                  widget.appState.setOpenLocation('list', l.id);
+            if (lists.isNotEmpty)
+              ReorderableListView(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                buildDefaultDragHandles: false,
+                onReorderItem: (oldIndex, newIndex) {
+                  final moved = lists[oldIndex];
+                  final rest = [...lists]..removeAt(oldIndex);
+                  final prev = newIndex > 0 ? rest[newIndex - 1] : null;
+                  final next =
+                      newIndex < rest.length ? rest[newIndex] : null;
+                  service.moveList(moved, prev, next);
                 },
-                onMenu: (pos) => _listMenu(l, pos),
+                children: [
+                  for (var i = 0; i < lists.length; i++)
+                    _listNavTile(lists[i], i),
+                ],
               ),
             _navTile(
                 icon: Icons.add,

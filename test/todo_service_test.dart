@@ -30,6 +30,9 @@ void main() {
   Future<TaskRow> taskRow(String id) =>
       (db.select(db.task)..where((t) => t.id.equals(id))).getSingle();
 
+  Future<TaskListRow> listRow(String id) =>
+      (db.select(db.taskList)..where((t) => t.id.equals(id))).getSingle();
+
   group('RepeatRule.nextDue', () {
     test('各周期推进与月末钳制', () {
       final cases = [
@@ -186,6 +189,48 @@ void main() {
 
     await service.moveTask(await taskRow(c), null, await taskRow(a));
     expect((await taskRow(c)).sortKey, TodoService.sortGap ~/ 2);
+  });
+
+  test('清单拖动取中点且可拖过 sortKey 0 的默认清单', () async {
+    await service.seedDefaultList();
+    final work = await service.addList('工作');
+    final read = await service.addList('稍后读');
+    await service.moveList(await listRow(read),
+        await listRow(TodoService.defaultListId), await listRow(work));
+    expect((await listRow(read)).sortKey, TodoService.sortGap ~/ 2);
+    expect((await service.watchLists().first).map((l) => l.title).toList(),
+        ['任务', '稍后读', '工作']);
+
+    await service.moveList(await listRow(read), null,
+        await listRow(TodoService.defaultListId));
+    expect((await listRow(read)).sortKey, -1);
+    expect((await service.watchLists().first).map((l) => l.title).toList(),
+        ['稍后读', '任务', '工作']);
+
+    await service.moveList(await listRow(work), null, await listRow(read));
+    expect((await listRow(work)).sortKey, -2);
+    await service.moveList(await listRow(TodoService.defaultListId),
+        await listRow(work), await listRow(read));
+    expect((await listRow(TodoService.defaultListId)).sortKey, -1);
+    expect((await service.watchLists().first).map((l) => l.title).toList(),
+        ['工作', '任务', '稍后读']);
+  });
+
+  test('清单拖到末尾加间隔与正区间首插减半', () async {
+    await service.seedDefaultList();
+    final work = await service.addList('工作');
+    await service.moveList(
+        await listRow(TodoService.defaultListId), await listRow(work), null);
+    expect((await listRow(TodoService.defaultListId)).sortKey,
+        TodoService.sortGap * 2);
+    expect((await service.watchLists().first).map((l) => l.title).toList(),
+        ['工作', '任务']);
+
+    final read = await service.addList('稍后读');
+    await service.moveList(await listRow(read), null, await listRow(work));
+    expect((await listRow(read)).sortKey, TodoService.sortGap ~/ 2);
+    expect((await service.watchLists().first).map((l) => l.title).toList(),
+        ['稍后读', '工作', '任务']);
   });
 
   test('无到期日设置重复时补当天到期', () async {

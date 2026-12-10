@@ -369,6 +369,40 @@ class TodoService {
     await _putTask(row, changes: {'sortKey': key});
   }
 
+  Future<void> moveList(
+      TaskListRow row, TaskListRow? prev, TaskListRow? next) async {
+    int key;
+    if (prev == null && next == null) {
+      key = sortGap;
+    } else if (prev == null) {
+      key = next!.sortKey ~/ 2;
+      if (key >= next.sortKey) {
+        key = next.sortKey - 1;
+      }
+    } else if (next == null) {
+      key = prev.sortKey + sortGap;
+    } else {
+      key = prev.sortKey + (next.sortKey - prev.sortKey) ~/ 2;
+      if (key <= prev.sortKey) {
+        key = prev.sortKey + 1;
+      }
+    }
+    await store.upsert(SyncRecord(
+      table: 'list',
+      id: row.id,
+      deleted: false,
+      updatedAt: _now,
+      deviceId: deviceId,
+      payload: {
+        'title': row.title,
+        'groupId': row.groupId,
+        'sortKey': key,
+        'createdAt': row.createdAt,
+      },
+    ));
+    onChanged();
+  }
+
   Future<void> deleteTask(TaskRow row) async {
     await _putTask(row, deleted: true);
     final steps = await (db.select(db.step)
