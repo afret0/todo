@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import '../core/app_log.dart';
 
 const updateSkippedVersionKey = 'updateSkippedVersion';
+const updatePromptedVersionKey = 'updatePromptedVersion';
 const updateRepoApiLatest =
     'https://api.github.com/repos/afret0/todo/releases/latest';
 const updateRepoReleasePage = 'https://github.com/afret0/todo/releases/latest';

@@ -58,6 +58,7 @@ class _HomePageState extends State<HomePage> {
   String? _seenError;
   int? _seenSyncAt;
   String? _hoverListId;
+  UpdateCheckLoop? _updateLoop;
 
   TodoService get service => widget.service;
 
@@ -75,10 +76,15 @@ class _HomePageState extends State<HomePage> {
         checkUpdateSilently(widget.controller.store, context);
       }
     });
+    _updateLoop = UpdateCheckLoop(
+      store: widget.controller.store,
+      contextOf: () => mounted ? context : null,
+    )..start();
   }
 
   @override
   void dispose() {
+    _updateLoop?.dispose();
     widget.controller.removeListener(_syncListener);
     _addFocus.removeListener(_onAddFocusChanged);
     _listsSub?.cancel();
