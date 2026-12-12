@@ -4,9 +4,25 @@ import FlutterMacOS
 @main
 class AppDelegate: FlutterAppDelegate {
   private weak var previewWindow: NSWindow?
+  private var shareChannel: FlutterMethodChannel?
+
+  private static let handoffPasteboard = NSPasteboard(
+    name: NSPasteboard.Name("com.afreto.todo.share"))
+  private static let handoffType = NSPasteboard.PasteboardType("com.afreto.todo.shared-images")
 
   override func applicationDidFinishLaunching(_ notification: Notification) {
     if let controller = mainWindow()?.contentViewController as? FlutterViewController {
+      let shareChannel = FlutterMethodChannel(
+        name: "todo/share",
+        binaryMessenger: controller.engine.binaryMessenger)
+      self.shareChannel = shareChannel
+      shareChannel.setMethodCallHandler { call, result in
+        if call.method == "takePending" {
+          result(Self.takeSharedImages())
+          return
+        }
+        result(FlutterMethodNotImplemented)
+      }
       let previewChannel = FlutterMethodChannel(
         name: "todo/preview_window",
         binaryMessenger: controller.engine.binaryMessenger)
@@ -29,6 +45,30 @@ class AppDelegate: FlutterAppDelegate {
       }
     }
     super.applicationDidFinishLaunching(notification)
+  }
+
+  override func application(_ application: NSApplication, open urls: [URL]) {
+    if urls.contains(where: { $0.scheme == "afreto-todo" }) {
+      shareChannel?.invokeMethod("pending", arguments: nil)
+    }
+    super.application(application, open: urls)
+  }
+
+  private static func takeSharedImages() -> [[String: Any]] {
+    guard let entries = handoffPasteboard.propertyList(forType: handoffType) as? [[String: Any]]
+    else {
+      return []
+    }
+    handoffPasteboard.clearContents()
+    var items: [[String: Any]] = []
+    for entry in entries {
+      guard let name = entry["name"] as? String, let data = entry["data"] as? Data else {
+        NSLog("skip, 共享交接条目缺 name 或 data")
+        continue
+      }
+      items.append(["name": name, "bytes": FlutterStandardTypedData(bytes: data)])
+    }
+    return items
   }
 
   private func mainWindow() -> NSWindow? {

@@ -7,7 +7,9 @@ import 'package:flutter/services.dart';
 import '../core/app_log.dart';
 import '../core/clipboard_image.dart';
 import '../core/file_actions.dart';
+import '../core/file_drop.dart';
 import '../core/image_paste.dart';
+import '../core/share_images.dart';
 import '../data/db.dart';
 import '../data/todo_service.dart';
 import '../state/app_state.dart';
@@ -58,6 +60,7 @@ class _HomePageState extends State<HomePage> {
   String? _seenError;
   int? _seenSyncAt;
   String? _hoverListId;
+  String? _activeDetailTaskId;
   UpdateCheckLoop? _updateLoop;
 
   TodoService get service => widget.service;
@@ -70,6 +73,7 @@ class _HomePageState extends State<HomePage> {
     _seenSyncAt = widget.controller.lastSyncAt;
     widget.controller.addListener(_syncListener);
     _addFocus.addListener(_onAddFocusChanged);
+    ShareImages.install(_onSharedImages);
     _listsSub = service.watchLists().listen(_onListsChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -84,6 +88,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    ShareImages.uninstall();
     _updateLoop?.dispose();
     widget.controller.removeListener(_syncListener);
     _addFocus.removeListener(_onAddFocusChanged);
@@ -147,12 +152,155 @@ class _HomePageState extends State<HomePage> {
             controller: widget.controller, appState: widget.appState)));
   }
 
-  void _openDetail(String taskId) {
-    Navigator.of(context).push(MaterialPageRoute(
+  void _openDetail(String taskId,
+      {bool focusTitle = false, bool collapseStack = false}) {
+    _activeDetailTaskId = taskId;
+    final route = MaterialPageRoute(
         builder: (_) => TaskDetailPage(
             service: service,
             controller: widget.controller,
-            taskId: taskId)));
+            taskId: taskId,
+            focusTitleOnOpen: focusTitle));
+    final navigator = Navigator.of(context);
+    final popped = collapseStack
+        ? navigator.pushAndRemoveUntil(route, (r) => r.isFirst)
+        : navigator.push(route);
+    popped.then((_) {
+      if (_activeDetailTaskId == taskId) {
+        _activeDetailTaskId = null;
+      }
+    });
+  }
+
+  static bool _isImageFileName(String name) {
+    const imageExtensions = {'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'};
+    final dot = name.lastIndexOf('.');
+    if (dot < 0 || dot == name.length - 1) {
+      return false;
+    }
+    return imageExtensions.contains(name.substring(dot + 1).toLowerCase());
+  }
+
+  Future<void> _onFilesDropped(List<DroppedFile> files) async {
+    final accepted = <DroppedFile>[];
+    for (final f in files) {
+      if (f.size > TodoService.maxAttachmentBytes) {
+        logInfo('skip, 拖入文件超过单文件上限, '
+            'name: ${f.name}, size: ${f.size}, '
+            'max: ${TodoService.maxAttachmentBytes}');
+        continue;
+      }
+      accepted.add(f);
+    }
+    if (!mounted) {
+      return;
+    }
+    if (accepted.isEmpty) {
+      _snack('文件超过 25MB 上限');
+      return;
+    }
+    if (accepted.length < files.length) {
+      _snack('部分文件超过 25MB 上限，已跳过');
+    }
+    final picked = <PickedAttachment>[];
+    for (final f in accepted) {
+      try {
+        picked.add(PickedAttachment(name: f.name, bytes: await f.read()));
+      } catch (err) {
+        logError('fail, 读取拖入文件失败, name: ${f.name}, err: $err');
+        _snack('读取文件失败：${f.name}');
+      }
+    }
+    if (!mounted || picked.isEmpty) {
+      return;
+    }
+    final detailTaskId = _activeDetailTaskId;
+    if (detailTaskId != null) {
+      for (final p in picked) {
+        await _attachToTask(detailTaskId, p);
+      }
+      _snack('已附加 ${picked.length} 个附件');
+      return;
+    }
+    if (_stagedImages.isNotEmpty) {
+      await _commitStaged();
+    }
+    final view = _view;
+    final listId = _listId;
+    final taskId = await service.addTask(
+      listId: view == 'list' ? listId! : TodoService.defaultListId,
+      title: picked.every((p) => _isImageFileName(p.name)) ? '图片' : '文件',
+      important: view == 'important',
+      myDay: view == 'myDay',
+      dueAt: view == 'planned' ? service.todayMs : null,
+    );
+    for (final p in picked) {
+      await _attachToTask(taskId, p);
+    }
+    if (!mounted) {
+      return;
+    }
+    _openDetail(taskId, focusTitle: true);
+  }
+
+  Future<void> _attachToTask(String taskId, PickedAttachment p) async {
+    try {
+      await service.addAttachment(
+          taskId: taskId, name: p.name, bytes: p.bytes);
+    } catch (err) {
+      logError('fail, 拖入文件添加附件失败, '
+          'task: $taskId, name: ${p.name}, err: $err');
+      _snack('添加附件失败');
+    }
+  }
+
+  Future<void> _onSharedImages(List<PickedAttachment> images) async {
+    final accepted = <PickedAttachment>[];
+    for (final img in images) {
+      if (img.bytes.length > TodoService.maxAttachmentBytes) {
+        logInfo('skip, 分享图片超过单文件上限, '
+            'name: ${img.name}, size: ${img.bytes.length}, '
+            'max: ${TodoService.maxAttachmentBytes}');
+        continue;
+      }
+      accepted.add(img);
+    }
+    if (!mounted) {
+      return;
+    }
+    if (accepted.isEmpty) {
+      _snack('图片超过 25MB 上限');
+      return;
+    }
+    if (accepted.length < images.length) {
+      _snack('部分图片超过 25MB 上限，已跳过');
+    }
+    if (_stagedImages.isNotEmpty) {
+      await _commitStaged();
+    }
+    final view = _view;
+    final listId = _listId;
+    final taskId = await service.addTask(
+      listId: view == 'list' ? listId! : TodoService.defaultListId,
+      title: '图片',
+      important: view == 'important',
+      myDay: view == 'myDay',
+      dueAt: view == 'planned' ? service.todayMs : null,
+    );
+    for (final img in accepted) {
+      try {
+        await service.addAttachment(
+            taskId: taskId, name: img.name, bytes: img.bytes);
+      } catch (err) {
+        logError('fail, 分享图片添加附件失败, '
+            'task: $taskId, name: ${img.name}, err: $err');
+        _snack('添加附件失败');
+      }
+    }
+    if (!mounted) {
+      return;
+    }
+    _openDetail(taskId, focusTitle: true, collapseStack: true);
   }
 
   Future<void> _addTask() async {
@@ -859,6 +1007,10 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
+    return FileDrop(onFiles: _onFilesDropped, child: _buildPage(context));
+  }
+
+  Widget _buildPage(BuildContext context) {
     final bindings = <ShortcutActivator, VoidCallback>{};
     if (!kIsWeb) {
       final modifier = defaultTargetPlatform == TargetPlatform.macOS

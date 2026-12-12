@@ -51,6 +51,7 @@ class TaskDetailPage extends StatefulWidget {
       required this.service,
       required this.controller,
       required this.taskId,
+      this.focusTitleOnOpen = false,
       this.pickFiles,
       this.pickImages,
       this.openFile,
@@ -63,6 +64,7 @@ class TaskDetailPage extends StatefulWidget {
   final TodoService service;
   final SyncController controller;
   final String taskId;
+  final bool focusTitleOnOpen;
   final PickAttachmentsFn? pickFiles;
   final PickAttachmentsFn? pickImages;
   final OpenAttachmentFn? openFile;
@@ -88,6 +90,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   String? _draftParentId;
   StreamSubscription<TaskRow?>? _sub;
   TaskRow? _row;
+  bool _titleAutoSelectDone = false;
   Timer? _titleDebounce;
   Timer? _notesDebounce;
   DateTime? _titleFirstDirty;
@@ -137,6 +140,14 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
           _notes.text = row.notes ?? '';
         }
       });
+      if (widget.focusTitleOnOpen && !_titleAutoSelectDone) {
+        _titleAutoSelectDone = true;
+        _title.value = TextEditingValue(
+          text: row.title,
+          selection:
+              TextSelection(baseOffset: 0, extentOffset: row.title.length),
+        );
+      }
     });
   }
 
@@ -990,6 +1001,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                             child: TextField(
                               controller: _title,
                               focusNode: _titleFocus,
+                              autofocus: widget.focusTitleOnOpen,
                               maxLines: null,
                               textInputAction: TextInputAction.done,
                               style: Theme.of(context).textTheme.titleLarge,
