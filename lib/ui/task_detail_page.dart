@@ -649,6 +649,43 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     await _saveAttachmentAs(a);
   }
 
+  Future<void> _quickSaveAllImages() async {
+    final images =
+        _attachments.where((x) => _isImageName(x.name)).toList();
+    final savedDir = await widget.controller.store.meta('saveDir');
+    var ok = 0;
+    final failNames = <String>[];
+    for (final a in images) {
+      final bytes = _busyBlobs.contains(a.blobHash)
+          ? null
+          : await _ensureBytes(a);
+      var saved = false;
+      if (bytes != null && mounted) {
+        try {
+          saved = await (widget.quickSave ?? quickSaveImage)(bytes, a.name,
+              savedDir: savedDir);
+        } catch (err) {
+          logError('fail, 保存全部图片单张失败, name: ${a.name}, err: $err');
+        }
+      }
+      if (saved) {
+        ok++;
+      } else {
+        failNames.add(a.name);
+      }
+      if (!mounted) {
+        return;
+      }
+    }
+    if (failNames.isEmpty) {
+      _snack('已保存 $ok 张图片');
+      return;
+    }
+    logInfo('skip, 保存全部图片部分失败, total: ${images.length}, '
+        'ok: $ok, failNameL: $failNames');
+    _snack('已保存 $ok 张，失败 ${failNames.length} 张');
+  }
+
   Future<void> _openImage(AttachmentRow a) async {
     if (_busyBlobs.contains(a.blobHash)) {
       return;
@@ -720,8 +757,10 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       position: RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy),
       items: [
         if (isImage) ...[
-          const PopupMenuItem(value: 'copy', child: Text('复制')),
           const PopupMenuItem(value: 'quickSave', child: Text('保存')),
+          if (_attachments.where((x) => _isImageName(x.name)).length > 1)
+            const PopupMenuItem(value: 'quickSaveAll', child: Text('保存全部图片')),
+          const PopupMenuItem(value: 'copy', child: Text('复制')),
         ] else
           const PopupMenuItem(value: 'open', child: Text('打开')),
         const PopupMenuItem(value: 'save', child: Text('另存为')),
@@ -741,6 +780,8 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
         await _copyImage(a);
       case 'quickSave':
         await _quickSaveImage(a);
+      case 'quickSaveAll':
+        await _quickSaveAllImages();
       case 'save':
         await _saveAttachmentAs(a);
       case 'delete':

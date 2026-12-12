@@ -400,6 +400,76 @@ void main() {
       await teardown(tester);
     });
 
+    testWidgets('保存全部图片含未缓存远端图, 失败继续存完提示失败数', (tester) async {
+      final otherBytes = Uint8List.fromList([...pngBytes, 9]);
+      final otherHash = sha256.convert(otherBytes).toString();
+      final backend = FakeBackend();
+      backend.blobs[SyncLayout.blobKey(pngHash)] = pngBytes;
+      backend.blobs[SyncLayout.blobKey(otherHash)] = otherBytes;
+      await initHarness(tester, backend: backend);
+      await tester.runAsync(() => service.addAttachment(
+          taskId: taskId, name: 'a.png', bytes: pngBytes));
+      await store.upsert(SyncRecord(
+        table: 'attachment',
+        id: 'a-remote-img',
+        deleted: false,
+        updatedAt: 100,
+        deviceId: 'dev-b',
+        payload: {
+          'taskId': taskId,
+          'name': 'b.png',
+          'size': otherBytes.length,
+          'blobHash': otherHash,
+          'createdAt': 2,
+        },
+      ));
+      final quickSaved = <String>[];
+      pumpPage(tester, quickSave: (b, name, {savedDir}) async {
+        quickSaved.add(name);
+        return name != 'b.png';
+      });
+      await settle(tester);
+      await settle(tester);
+
+      await tester.longPress(find.byType(Image).first);
+      await tester.pumpAndSettle();
+      expect(
+          tester.getTopLeft(find.text('保存')).dy,
+          lessThan(tester.getTopLeft(find.text('保存全部图片')).dy));
+      expect(
+          tester.getTopLeft(find.text('保存全部图片')).dy,
+          lessThan(tester.getTopLeft(find.text('复制')).dy));
+      expect(find.text('另存为'), findsOneWidget);
+
+      await tester.tap(find.text('保存全部图片'));
+      await settle(tester);
+      await settle(tester);
+
+      expect(quickSaved, ['b.png', 'a.png']);
+      expect(backend.ops, contains('GETB ${SyncLayout.blobKey(otherHash)}'));
+      expect(find.text('已保存 1 张，失败 1 张'), findsOneWidget);
+
+      await teardown(tester);
+    });
+
+    testWidgets('单张图片菜单无保存全部图片', (tester) async {
+      await initHarness(tester);
+      await tester.runAsync(() => service.addAttachment(
+          taskId: taskId, name: 'p.png', bytes: pngBytes));
+      pumpPage(tester, quickSave: (b, name, {savedDir}) async => true);
+      await settle(tester);
+      await settle(tester);
+
+      await tester.longPress(find.byType(Image));
+      await tester.pumpAndSettle();
+      expect(find.text('保存'), findsOneWidget);
+      expect(find.text('保存全部图片'), findsNothing);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+
+      await teardown(tester);
+    });
+
     testWidgets('未配置同步图片不自动下载, 点击提示', (tester) async {
       await initHarness(tester);
       await store.upsert(SyncRecord(
