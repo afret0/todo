@@ -1,0 +1,184 @@
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:todo/core/file_actions.dart';
+import 'package:todo/data/db.dart';
+import 'package:todo/data/drift_store.dart';
+import 'package:todo/data/todo_service.dart';
+import 'package:todo/state/app_state.dart';
+import 'package:todo/state/sync_controller.dart';
+import 'package:todo/ui/home_page.dart';
+import 'package:todo/ui/theme.dart';
+
+void main() {
+  final png = Uint8List.fromList([137, 80, 78, 71, 1, 2, 3]);
+  final pngHash = sha256.convert(png).toString();
+  final plusButton = find.widgetWithIcon(IconButton, Icons.add);
+
+  group('添加框加号选图', () {
+    late AppDb db;
+    late DriftSyncStore store;
+    late SyncController controller;
+    late AppState appState;
+    late TodoService service;
+
+    Future<void> initHarness(WidgetTester tester) async {
+      db = AppDb(NativeDatabase.memory());
+      store = DriftSyncStore(db);
+      controller = SyncController(store: store);
+      appState = AppState(store);
+      await tester.runAsync(() async {
+        await controller.init();
+        await appState.init();
+        service = TodoService(
+            db: db,
+            store: store,
+            deviceId: controller.deviceId!,
+            onChanged: controller.markLocalChanged);
+        await service.seedDefaultList();
+      });
+    }
+
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 2; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump();
+      }
+    }
+
+    Future<void> teardown(WidgetTester tester) async {
+      controller.dispose();
+      appState.dispose();
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.runAsync(() => db.close());
+    }
+
+    void pumpHome(WidgetTester tester, {PickAttachmentsFn? pickImages}) {
+      tester.pumpWidget(MaterialApp(
+        theme: buildTodoTheme(dark: true),
+        home: HomePage(
+            controller: controller,
+            service: service,
+            appState: appState,
+            pickImages: pickImages),
+      ));
+    }
+
+    testWidgets('加号选图只暂存不建任务, 回车按输入标题创建并保留原名', (tester) async {
+      await initHarness(tester);
+      pumpHome(tester,
+          pickImages: () async =>
+              [PickedAttachment(name: '海边.png', bytes: png)]);
+      await settle(tester);
+
+      await tester.tap(plusButton);
+      await settle(tester);
+
+      expect(await db.select(db.task).get(), isEmpty);
+      expect(await db.select(db.attachment).get(), isEmpty);
+      expect(find.byKey(const ValueKey('staged-image-0')), findsOneWidget);
+      expect(find.text('回车创建，离开自动创建'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), '买牛奶');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+
+      final task = (await db.select(db.task).get())
+          .singleWhere((t) => !t.deleted && t.title == '买牛奶');
+      expect(task.myDayOn, service.todayMs);
+      final atts = await db.select(db.attachment).get();
+      expect(atts.single.taskId, task.id);
+      expect(atts.single.name, '海边.png');
+      expect(atts.single.blobHash, pngHash);
+      expect(await store.blobBytes(pngHash), png);
+      expect(find.byKey(const ValueKey('staged-image-0')), findsNothing);
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
+          isEmpty);
+
+      await teardown(tester);
+    });
+
+    testWidgets('多次点加号累加, 失焦自动建「图片」任务', (tester) async {
+      await initHarness(tester);
+      final png2 = Uint8List.fromList([137, 80, 78, 71, 9, 9]);
+      var calls = 0;
+      pumpHome(tester, pickImages: () async {
+        calls++;
+        return [
+          PickedAttachment(
+              name: calls == 1 ? 'a.png' : 'b.png',
+              bytes: calls == 1 ? png : png2)
+        ];
+      });
+      await settle(tester);
+
+      await tester.tap(plusButton);
+      await settle(tester);
+      await tester.tap(plusButton);
+      await settle(tester);
+
+      expect(find.byKey(const ValueKey('staged-image-1')), findsOneWidget);
+      expect(await db.select(db.task).get(), isEmpty);
+
+      tester.binding.focusManager.primaryFocus?.unfocus();
+      await tester.pump();
+      await settle(tester);
+
+      final task = (await db.select(db.task).get())
+          .singleWhere((t) => !t.deleted && t.title == '图片');
+      final atts = await db.select(db.attachment).get();
+      expect(atts.length, 2);
+      expect(atts.every((a) => a.taskId == task.id), isTrue);
+      expect(atts.map((a) => a.name).toSet(), {'a.png', 'b.png'});
+
+      await teardown(tester);
+    });
+
+    testWidgets('超过 25MB 跳过不入暂存并提示, 合法图保留', (tester) async {
+      await initHarness(tester);
+      final huge = Uint8List(TodoService.maxAttachmentBytes + 1);
+      pumpHome(tester,
+          pickImages: () async => [
+                PickedAttachment(name: 'huge.png', bytes: huge),
+                PickedAttachment(name: 'ok.png', bytes: png),
+              ]);
+      await settle(tester);
+
+      await tester.tap(plusButton);
+      await settle(tester);
+
+      expect(find.text('图片超过 25MB 上限'), findsOneWidget);
+      expect(find.byKey(const ValueKey('staged-image-0')), findsOneWidget);
+      expect(find.byKey(const ValueKey('staged-image-1')), findsNothing);
+      expect(await db.select(db.task).get(), isEmpty);
+
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+
+      final task =
+          (await db.select(db.task).get()).singleWhere((t) => !t.deleted);
+      expect(task.title, '图片');
+      expect((await db.select(db.attachment).get()).single.name, 'ok.png');
+
+      await teardown(tester);
+    });
+
+    testWidgets('取消选图无副作用', (tester) async {
+      await initHarness(tester);
+      pumpHome(tester, pickImages: () async => []);
+      await settle(tester);
+
+      await tester.tap(plusButton);
+      await settle(tester);
+
+      expect(await db.select(db.task).get(), isEmpty);
+      expect(find.byKey(const ValueKey('staged-image-0')), findsNothing);
+
+      await teardown(tester);
+    });
+  });
+}

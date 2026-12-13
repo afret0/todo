@@ -28,12 +28,14 @@ class HomePage extends StatefulWidget {
       required this.controller,
       required this.service,
       required this.appState,
-      this.readClipboardImage});
+      this.readClipboardImage,
+      this.pickImages});
 
   final SyncController controller;
   final TodoService service;
   final AppState appState;
   final ReadClipboardImageFn? readClipboardImage;
+  final PickAttachmentsFn? pickImages;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -57,6 +59,7 @@ class _HomePageState extends State<HomePage> {
   final List<PickedAttachment> _stagedImages = [];
   String? _stagedView;
   String? _stagedListId;
+  bool _pickingImages = false;
   String? _seenError;
   int? _seenSyncAt;
   String? _hoverListId;
@@ -326,6 +329,9 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _onAddFocusChanged() {
+    if (_pickingImages) {
+      return;
+    }
     if (!_addFocus.hasFocus && _stagedImages.isNotEmpty) {
       _commitStaged();
     }
@@ -348,6 +354,45 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  void _stagePickedImage(PickedAttachment img) {
+    if (img.bytes.length > TodoService.maxAttachmentBytes) {
+      logInfo('skip, 选择图片超过单文件上限, '
+          'name: ${img.name}, size: ${img.bytes.length}, '
+          'max: ${TodoService.maxAttachmentBytes}');
+      _snack('图片超过 25MB 上限');
+      return;
+    }
+    setState(() {
+      if (_stagedImages.isEmpty) {
+        _stagedView = _view;
+        _stagedListId = _listId;
+      }
+      _stagedImages.add(img);
+    });
+  }
+
+  Future<void> _pickImagesForAdd() async {
+    if (_pickingImages) {
+      return;
+    }
+    _pickingImages = true;
+    try {
+      final picked = await (widget.pickImages ?? pickImages)();
+      if (!mounted || picked.isEmpty) {
+        return;
+      }
+      for (final img in picked) {
+        _stagePickedImage(img);
+      }
+      _addFocus.requestFocus();
+    } catch (err) {
+      logError('fail, 打开图片选择器失败, err: $err');
+      _snack('选择图片失败');
+    } finally {
+      _pickingImages = false;
+    }
+  }
+
   void _removeStagedImage(int index) {
     setState(() {
       _stagedImages.removeAt(index);
@@ -366,6 +411,13 @@ class _HomePageState extends State<HomePage> {
     final view = _stagedView!;
     final listId = _stagedListId;
     final title = _addController.text.trim();
+    if (!mounted) {
+      logInfo('skip, 页面已关闭暂存图片未提交, count: ${images.length}');
+      _stagedImages.clear();
+      _stagedView = null;
+      _stagedListId = null;
+      return;
+    }
     _stagedImages.clear();
     _stagedView = null;
     _stagedListId = null;
@@ -911,7 +963,14 @@ class _HomePageState extends State<HomePage> {
                       hintText: _stagedImages.isEmpty
                           ? '添加任务'
                           : '输入任务名称，回车或直接离开创建',
-                      prefixIcon: const Icon(Icons.add),
+                      prefixIcon: Focus(
+                        canRequestFocus: false,
+                        skipTraversal: true,
+                        child: IconButton(
+                            tooltip: '',
+                            onPressed: _pickImagesForAdd,
+                            icon: const Icon(Icons.add)),
+                      ),
                       suffixIcon: Focus(
                         canRequestFocus: false,
                         skipTraversal: true,
