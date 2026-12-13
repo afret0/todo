@@ -612,19 +612,31 @@ class _HomePageState extends State<HomePage> {
             padding: const EdgeInsets.symmetric(
                 horizontal: TSpacing.lg, vertical: TSpacing.md),
             child: Row(children: [
-              Icon(icon,
-                  size: 20,
-                  color:
-                      selected ? scheme.primary : scheme.onSurfaceVariant),
-              const SizedBox(width: TSpacing.md),
               Expanded(
-                  child: Text(label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          color: selected ? scheme.primary : null,
-                          fontWeight:
-                              selected ? FontWeight.w600 : FontWeight.w400))),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onLongPressStart: onMenu == null
+                      ? null
+                      : (d) => onMenu(d.globalPosition),
+                  child: Row(children: [
+                    Icon(icon,
+                        size: 20,
+                        color: selected
+                            ? scheme.primary
+                            : scheme.onSurfaceVariant),
+                    const SizedBox(width: TSpacing.md),
+                    Expanded(
+                        child: Text(label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                color: selected ? scheme.primary : null,
+                                fontWeight: selected
+                                    ? FontWeight.w600
+                                    : FontWeight.w400))),
+                  ]),
+                ),
+              ),
               ?trailing,
             ]),
           ),
@@ -635,7 +647,6 @@ class _HomePageState extends State<HomePage> {
     if (onMenu != null) {
       result = GestureDetector(
         onSecondaryTapDown: (d) => onMenu(d.globalPosition),
-        onLongPressStart: (d) => onMenu(d.globalPosition),
         child: result,
       );
     }
@@ -683,10 +694,10 @@ class _HomePageState extends State<HomePage> {
         ignoring: !handleVisible,
         child: Opacity(
           opacity: handleVisible ? 1 : 0,
-          child: GestureDetector(
-            onLongPress: () {},
-            child: ReorderableDragStartListener(
-              index: index,
+          child: ReorderableDragStartListener(
+            index: index,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
               child: Padding(
                 padding: const EdgeInsets.all(TSpacing.xs),
                 child: Icon(Icons.drag_handle,
@@ -885,10 +896,13 @@ class _HomePageState extends State<HomePage> {
             if (reorderIndex != null && !delayedDrag)
               ReorderableDragStartListener(
                 index: reorderIndex,
-                child: Padding(
-                  padding: const EdgeInsets.all(TSpacing.sm),
-                  child: Icon(Icons.drag_handle,
-                      size: 18, color: scheme.onSurfaceVariant),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  child: Padding(
+                    padding: const EdgeInsets.all(TSpacing.sm),
+                    child: Icon(Icons.drag_handle,
+                        size: 18, color: scheme.onSurfaceVariant),
+                  ),
                 ),
               ),
           ]),

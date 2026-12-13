@@ -499,4 +499,155 @@ void main() {
     await tester.runAsync(() => db.close());
     debugDefaultTargetPlatformOverride = null;
   });
+
+  testWidgets('侧栏清单手柄按住超过长按时限仍可拖动不弹菜单', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final db = AppDb(NativeDatabase.memory());
+    final store = DriftSyncStore(db);
+    final controller = SyncController(store: store);
+    final appState = AppState(store);
+    late TodoService service;
+    late String workId;
+    late String readId;
+    await tester.runAsync(() async {
+      await controller.init();
+      await appState.init();
+      service = TodoService(
+          db: db,
+          store: store,
+          deviceId: controller.deviceId!,
+          onChanged: controller.markLocalChanged);
+      await service.seedDefaultList();
+      workId = await service.addList('工作');
+      readId = await service.addList('稍后读');
+    });
+    await tester.pumpWidget(TodoApp(
+        controller: controller, service: service, appState: appState));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+
+    final readKey = ValueKey('list-$readId');
+    final handle = find.descendant(
+        of: find.byKey(readKey), matching: find.byIcon(Icons.drag_handle));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.text('稍后读')));
+    await tester.pump();
+
+    final handleCenter = tester.getCenter(handle);
+    final rowHeight = tester.getRect(find.byKey(readKey)).height;
+    final drag = await tester.startGesture(handleCenter);
+    await tester.pump(const Duration(milliseconds: 600));
+    await drag.moveTo(handleCenter - Offset(0, rowHeight * 0.75));
+    await tester.pump();
+    await drag.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    late List<String> order;
+    await tester.runAsync(() async {
+      for (var i = 0; i < 100; i++) {
+        order = (await service.watchLists().first).map((l) => l.id).toList();
+        if (order.join(',') ==
+            '${TodoService.defaultListId},$readId,$workId') {
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    });
+    expect(order, [TodoService.defaultListId, readId, workId]);
+    expect(find.text('重命名'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 20));
+    controller.dispose();
+    appState.dispose();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(() => db.close());
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('任务卡手柄按住后拖动排序', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final db = AppDb(NativeDatabase.memory());
+    final store = DriftSyncStore(db);
+    final controller = SyncController(store: store);
+    final appState = AppState(store);
+    late TodoService service;
+    late String t1;
+    late String t2;
+    late String t3;
+    await tester.runAsync(() async {
+      await controller.init();
+      await appState.init();
+      service = TodoService(
+          db: db,
+          store: store,
+          deviceId: controller.deviceId!,
+          onChanged: controller.markLocalChanged);
+      await service.seedDefaultList();
+      t1 = await service.addTask(
+          listId: TodoService.defaultListId, title: '任务一');
+      t2 = await service.addTask(
+          listId: TodoService.defaultListId, title: '任务二');
+      t3 = await service.addTask(
+          listId: TodoService.defaultListId, title: '任务三');
+    });
+    await tester.pumpWidget(TodoApp(
+        controller: controller, service: service, appState: appState));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+    await tester.tap(find.byKey(ValueKey('list-${TodoService.defaultListId}')));
+    await tester.pump();
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+
+    final k3 = ValueKey('task-$t3');
+    final handle = find.descendant(
+        of: find.byKey(k3), matching: find.byIcon(Icons.drag_handle));
+    expect(handle, findsOneWidget);
+    final handleCenter = tester.getCenter(handle);
+    final rowHeight = tester.getRect(find.byKey(k3)).height;
+    final drag = await tester.startGesture(handleCenter);
+    await tester.pump(const Duration(milliseconds: 600));
+    await drag.moveTo(handleCenter - Offset(0, rowHeight * 0.75));
+    await tester.pump();
+    await drag.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    late List<String> order;
+    await tester.runAsync(() async {
+      for (var i = 0; i < 100; i++) {
+        order = (await service
+                .watchTasks('list', listId: TodoService.defaultListId)
+                .first)
+            .map((t) => t.id)
+            .toList();
+        if (order.join(',') == '$t1,$t3,$t2') {
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    });
+    expect(order, [t1, t3, t2]);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 20));
+    controller.dispose();
+    appState.dispose();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(() => db.close());
+    debugDefaultTargetPlatformOverride = null;
+  });
 }
