@@ -840,28 +840,68 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     }
   }
 
-  Widget _attachmentDragHandle(int index, bool visible) {
+  Widget _attachmentDragHandle(int index, bool visible, String name) {
     final scheme = Theme.of(context).colorScheme;
+    final grip = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: const EdgeInsets.all(TSpacing.xs),
+        child: Icon(Icons.drag_handle,
+            size: 18, color: scheme.onSurfaceVariant),
+      ),
+    );
     return IgnorePointer(
       ignoring: !visible,
       child: Opacity(
         opacity: visible ? 1 : 0,
-        child: ReorderableDragStartListener(
-          index: index,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            child: Padding(
-              padding: const EdgeInsets.all(TSpacing.xs),
-              child: Icon(Icons.drag_handle,
-                  size: 18, color: scheme.onSurfaceVariant),
+        child: Draggable<int>(
+          data: index,
+          feedback: Material(
+            color: scheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(TRadius.md),
+            elevation: 4,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 220),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: TSpacing.md, vertical: TSpacing.sm),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.drag_handle,
+                      size: 18, color: scheme.onSurfaceVariant),
+                  const SizedBox(width: TSpacing.sm),
+                  Flexible(
+                    child: Text(name,
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
+                ]),
+              ),
             ),
           ),
+          childWhenDragging: Opacity(opacity: 0.4, child: grip),
+          child: grip,
         ),
       ),
     );
   }
 
-  Widget _attachmentTile(AttachmentRow a, bool cached, int index) {
+  void _reorderAttachment(int from, int to) {
+    final atts = _attachments;
+    if (from == to ||
+        from < 0 ||
+        from >= atts.length ||
+        to < 0 ||
+        to >= atts.length) {
+      return;
+    }
+    final moved = atts[from];
+    final rest = [...atts]..removeAt(from);
+    final prev = to > 0 ? rest[to - 1] : null;
+    final next = to < rest.length ? rest[to] : null;
+    service.moveAttachment(moved, prev, next);
+  }
+
+  Widget _attachmentTile(
+      AttachmentRow a, bool cached, int index, double rowWidth) {
     final mobile = defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS;
     final handleVisible = mobile || _hoverAttachmentId == a.id;
@@ -872,11 +912,12 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
         loadBytes: () => widget.controller.ensureBlob(a.blobHash),
         onOpen: () => _openImage(a),
         onMenu: (pos) => _attachmentMenu(a, pos),
-        dragHandle: _attachmentDragHandle(index, handleVisible),
+        dragHandle: _attachmentDragHandle(index, handleVisible, a.name),
       );
     } else {
-      tile = _fileAttachmentTile(a, cached, index, handleVisible);
+      tile = _fileAttachmentTile(a, cached, index, handleVisible, rowWidth);
     }
+    final scheme = Theme.of(context).colorScheme;
     return KeyedSubtree(
       key: ValueKey('attachment-${a.id}'),
       child: MouseRegion(
@@ -890,18 +931,33 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
             setState(() => _hoverAttachmentId = null);
           }
         },
-        child: tile,
+        child: DragTarget<int>(
+          onWillAcceptWithDetails: (d) => d.data != index,
+          onAcceptWithDetails: (d) => _reorderAttachment(d.data, index),
+          builder: (context, candidate, rejected) {
+            if (candidate.isEmpty) {
+              return tile;
+            }
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border.all(color: scheme.primary, width: 2),
+                borderRadius: BorderRadius.circular(TRadius.md),
+              ),
+              position: DecorationPosition.foreground,
+              child: tile,
+            );
+          },
+        ),
       ),
     );
   }
 
-  Widget _fileAttachmentTile(
-      AttachmentRow a, bool cached, int index, bool handleVisible) {
+  Widget _fileAttachmentTile(AttachmentRow a, bool cached, int index,
+      bool handleVisible, double rowWidth) {
     final scheme = Theme.of(context).colorScheme;
     final busy = _busyBlobs.contains(a.blobHash);
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-          horizontal: TSpacing.lg, vertical: TSpacing.xs / 2),
+    return SizedBox(
+      width: rowWidth,
       child: Material(
         color: scheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(TRadius.md),
@@ -949,7 +1005,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                   ]),
                 ),
               ),
-              _attachmentDragHandle(index, handleVisible),
+              _attachmentDragHandle(index, handleVisible, a.name),
             ]),
           ),
         ),
@@ -1165,25 +1221,24 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                             final cached = cachedSnap.data ?? const <String>{};
                             _attachments = atts;
                             _prefetchImages(atts, cached);
-                            return ReorderableListView(
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              buildDefaultDragHandles: false,
-                              onReorderItem: (oldIndex, newIndex) {
-                                final moved = atts[oldIndex];
-                                final rest = [...atts]..removeAt(oldIndex);
-                                final prev =
-                                    newIndex > 0 ? rest[newIndex - 1] : null;
-                                final next = newIndex < rest.length
-                                    ? rest[newIndex]
-                                    : null;
-                                service.moveAttachment(moved, prev, next);
-                              },
-                              children: [
-                                for (var i = 0; i < atts.length; i++)
-                                  _attachmentTile(atts[i],
-                                      cached.contains(atts[i].blobHash), i),
-                              ],
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: TSpacing.lg,
+                                  vertical: TSpacing.xs / 2),
+                              child: LayoutBuilder(builder: (context, c) {
+                                return Wrap(
+                                  spacing: TSpacing.sm,
+                                  runSpacing: TSpacing.xs,
+                                  children: [
+                                    for (var i = 0; i < atts.length; i++)
+                                      _attachmentTile(
+                                          atts[i],
+                                          cached.contains(atts[i].blobHash),
+                                          i,
+                                          c.maxWidth),
+                                  ],
+                                );
+                              }),
                             );
                           },
                         );
@@ -1352,42 +1407,35 @@ class _ImageAttachmentCardState extends State<_ImageAttachmentCard> {
         },
       );
     }
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-          horizontal: TSpacing.lg, vertical: TSpacing.xs / 2),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: SizedBox(
-          width: _maxW,
-          height: height,
-          child: Stack(children: [
-            Positioned.fill(
-              child: MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: widget.onOpen,
-                  onSecondaryTapUp: (d) => widget.onMenu(d.globalPosition),
-                  onLongPressStart: (d) => widget.onMenu(d.globalPosition),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(TRadius.md),
-                    child: content,
-                  ),
-                ),
+    return SizedBox(
+      width: _maxW,
+      height: height,
+      child: Stack(children: [
+        Positioned.fill(
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onOpen,
+              onSecondaryTapUp: (d) => widget.onMenu(d.globalPosition),
+              onLongPressStart: (d) => widget.onMenu(d.globalPosition),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(TRadius.md),
+                child: content,
               ),
             ),
-            Positioned(
-              top: TSpacing.xs,
-              right: TSpacing.xs,
-              child: Material(
-                color: scheme.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(TRadius.sm),
-                child: widget.dragHandle,
-              ),
-            ),
-          ]),
+          ),
         ),
-      ),
+        Positioned(
+          top: TSpacing.xs,
+          right: TSpacing.xs,
+          child: Material(
+            color: scheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(TRadius.sm),
+            child: widget.dragHandle,
+          ),
+        ),
+      ]),
     );
   }
 }

@@ -591,6 +591,9 @@ void main() {
 
     testWidgets('图片卡手柄拖动排序', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      tester.view.physicalSize = const Size(420, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       await initHarness(tester);
       late String i3;
       await tester.runAsync(() async {
@@ -704,6 +707,46 @@ void main() {
       await tester.pump(const Duration(milliseconds: 20));
       await teardown(tester);
       debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('图片宽度足够并排换行, 窄屏单列', (tester) async {
+      tester.view.physicalSize = const Size(600, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await initHarness(tester);
+      await tester.runAsync(() async {
+        await service.addAttachment(
+            taskId: taskId, name: 'p1.png', bytes: pngBytes);
+        await service.addAttachment(
+            taskId: taskId,
+            name: 'p2.png',
+            bytes: Uint8List.fromList([...pngBytes, 1]));
+        await service.addAttachment(
+            taskId: taskId,
+            name: 'p3.png',
+            bytes: Uint8List.fromList([...pngBytes, 2]));
+      });
+      pumpPage(tester);
+      await settle(tester);
+      await settle(tester);
+      expect(find.byType(Image), findsNWidgets(3));
+
+      Offset imgTop(int i) => tester.getTopLeft(find.byType(Image).at(i));
+      expect(imgTop(0).dy, imgTop(1).dy);
+      expect(imgTop(1).dx, greaterThan(imgTop(0).dx));
+      expect(imgTop(2).dy, greaterThan(imgTop(0).dy));
+      expect(imgTop(2).dx, imgTop(0).dx);
+
+      tester.view.physicalSize = const Size(420, 900);
+      await tester.pump();
+      await settle(tester);
+      expect(imgTop(0).dx, imgTop(1).dx);
+      expect(imgTop(1).dy, greaterThan(imgTop(0).dy));
+      expect(imgTop(2).dy, greaterThan(imgTop(1).dy));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 20));
+      await teardown(tester);
     });
 
     testWidgets('保存全部图片按拖后显示顺序而非添加时间', (tester) async {
