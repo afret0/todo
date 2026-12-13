@@ -202,6 +202,49 @@ void main() {
     await tester.runAsync(() => db.close());
   });
 
+  testWidgets('首页添加框超长自动换行增高, 回车仍创建全文', (tester) async {
+    final db = AppDb(NativeDatabase.memory());
+    final store = DriftSyncStore(db);
+    final controller = SyncController(store: store);
+    final appState = AppState(store);
+    late TodoService service;
+    await tester.runAsync(() async {
+      await controller.init();
+      await appState.init();
+      service = TodoService(
+          db: db,
+          store: store,
+          deviceId: controller.deviceId!,
+          onChanged: controller.markLocalChanged);
+      await service.seedDefaultList();
+    });
+    await tester.pumpWidget(TodoApp(
+        controller: controller, service: service, appState: appState));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+
+    final field = find.byType(TextField);
+    final before = tester.getSize(field).height;
+    const longText = '这是一段特别特别长的任务标题文字内容';
+    await tester.enterText(field, longText * 8);
+    await tester.pump();
+    expect(tester.getSize(field).height, greaterThan(before * 2));
+
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+    final tasks = await db.select(db.task).get();
+    expect(tasks.singleWhere((t) => !t.deleted).title, longText * 8);
+    expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+
+    controller.dispose();
+    appState.dispose();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(() => db.close());
+  });
+
   testWidgets('缺省随机背景透出且卡片透明', (tester) async {
     final db = AppDb(NativeDatabase.memory());
     final store = DriftSyncStore(db);

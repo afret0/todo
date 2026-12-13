@@ -959,6 +959,8 @@ class _HomePageState extends State<HomePage> {
                   child: TextField(
                     controller: _addController,
                     focusNode: _addFocus,
+                    maxLines: null,
+                    textInputAction: TextInputAction.done,
                     decoration: InputDecoration(
                       hintText: _stagedImages.isEmpty
                           ? '添加任务'
