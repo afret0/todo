@@ -16,6 +16,7 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     private var shareChannel: MethodChannel? = null
     private val pendingSharedImages = mutableListOf<Map<String, Any>>()
+    private var dartReady = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,6 +35,7 @@ class MainActivity : FlutterActivity() {
         shareChannel = channel
         channel.setMethodCallHandler { call, result ->
             if (call.method == "takePending") {
+                dartReady = true
                 val items = ArrayList(pendingSharedImages)
                 pendingSharedImages.clear()
                 result.success(items)
@@ -98,7 +100,9 @@ class MainActivity : FlutterActivity() {
             runOnUiThread {
                 if (items.isEmpty()) return@runOnUiThread
                 pendingSharedImages.addAll(items)
-                if (notify) shareChannel?.invokeMethod("pending", null)
+                Log.i("todo", "done, 分享图片就绪, count: ${items.size}, " +
+                    "notify: $notify, dartReady: $dartReady")
+                if (notify || dartReady) shareChannel?.invokeMethod("pending", null)
             }
         }.start()
     }
