@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'core/app_log.dart';
+import 'core/dialog_dir_memory.dart';
 import 'core/synthetic_paste.dart';
 import 'data/db_open.dart';
 import 'data/drift_store.dart';
@@ -43,6 +44,7 @@ Future<void> main() async {
   try {
     final db = await openAppDb();
     final store = DriftSyncStore(db);
+    DialogDirMemory.install(read: store.meta, write: store.setMeta);
     final controller = SyncController(store: store);
     await controller.init();
     final appState = AppState(store);
