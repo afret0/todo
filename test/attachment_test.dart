@@ -498,6 +498,146 @@ void main() {
 
       await teardown(tester);
     });
+
+    testWidgets('相册添加图片插到第二位, 多图保持选择顺序', (tester) async {
+      await initHarness(tester);
+      await tester.runAsync(() async {
+        await service.addAttachment(
+            taskId: taskId, name: 'f1.txt', bytes: bytes);
+        await service.addAttachment(
+            taskId: taskId, name: 'f2.txt', bytes: bytes);
+      });
+      pumpPage(tester, pickImages: () async => [
+            PickedAttachment(name: 'p1.png', bytes: pngBytes),
+            PickedAttachment(
+                name: 'p2.png', bytes: Uint8List.fromList([...pngBytes, 1])),
+          ]);
+      await settle(tester);
+
+      await tester.ensureVisible(find.text('添加图片'));
+      await tester.tap(find.text('添加图片'));
+      await settle(tester);
+      await settle(tester);
+
+      late List<String> order;
+      await tester.runAsync(() async {
+        order = (await service.watchAttachments(taskId).first)
+            .map((a) => a.name)
+            .toList();
+      });
+      expect(order, ['f1.txt', 'p1.png', 'p2.png', 'f2.txt']);
+
+      await teardown(tester);
+    });
+
+    testWidgets('附件手柄拖动排序记住顺序', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      await initHarness(tester);
+      late String i3;
+      await tester.runAsync(() async {
+        await service.addAttachment(
+            taskId: taskId, name: 'f1.txt', bytes: bytes);
+        await service.addAttachment(
+            taskId: taskId, name: 'f2.txt', bytes: bytes);
+        i3 = await service.addAttachment(
+            taskId: taskId, name: 'f3.txt', bytes: bytes);
+      });
+      pumpPage(tester);
+      await settle(tester);
+
+      final k3 = ValueKey('attachment-$i3');
+      final handle = find.descendant(
+          of: find.byKey(k3), matching: find.byIcon(Icons.drag_handle));
+      expect(handle, findsOneWidget);
+      Opacity handleOpacity() => tester.widget<Opacity>(
+          find.ancestor(of: handle, matching: find.byType(Opacity)).first);
+      expect(handleOpacity().opacity, 0);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.text('f3.txt')));
+      await tester.pump();
+      expect(handleOpacity().opacity, 1);
+
+      final handleCenter = tester.getCenter(handle);
+      final rowHeight = tester.getRect(find.byKey(k3)).height;
+      final drag = await tester.startGesture(handleCenter);
+      await drag.moveTo(handleCenter - Offset(0, rowHeight * 0.75));
+      await tester.pump();
+      await drag.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      late List<String> order;
+      await tester.runAsync(() async {
+        for (var i = 0; i < 100; i++) {
+          order = (await service.watchAttachments(taskId).first)
+              .map((a) => a.name)
+              .toList();
+          if (order.join(',') == 'f1.txt,f3.txt,f2.txt') {
+            break;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      expect(order, ['f1.txt', 'f3.txt', 'f2.txt']);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 20));
+      await teardown(tester);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('保存全部图片按拖后显示顺序而非添加时间', (tester) async {
+      final otherBytes = Uint8List.fromList([...pngBytes, 9]);
+      final otherHash = sha256.convert(otherBytes).toString();
+      final backend = FakeBackend();
+      backend.blobs[SyncLayout.blobKey(pngHash)] = pngBytes;
+      backend.blobs[SyncLayout.blobKey(otherHash)] = otherBytes;
+      await initHarness(tester, backend: backend);
+      await tester.runAsync(() async {
+        final aId = await service.addAttachment(
+            taskId: taskId, name: 'a.png', bytes: pngBytes);
+        await store.upsert(SyncRecord(
+          table: 'attachment',
+          id: 'a-remote-img',
+          deleted: false,
+          updatedAt: 100,
+          deviceId: 'dev-b',
+          payload: {
+            'taskId': taskId,
+            'name': 'b.png',
+            'size': otherBytes.length,
+            'blobHash': otherHash,
+            'createdAt': 2,
+          },
+        ));
+        final atts = await service.watchAttachments(taskId).first;
+        await service.moveAttachment(
+            atts.firstWhere((x) => x.id == aId),
+            null,
+            atts.firstWhere((x) => x.id == 'a-remote-img'));
+      });
+      final quickSaved = <String>[];
+      pumpPage(tester, quickSave: (b, name, {savedDir}) async {
+        quickSaved.add(name);
+        return true;
+      });
+      await settle(tester);
+      await settle(tester);
+
+      await tester.longPress(find.byType(Image).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存全部图片'));
+      await settle(tester);
+      await settle(tester);
+
+      expect(quickSaved, ['a.png', 'b.png']);
+      expect(find.text('已保存 2 张图片'), findsOneWidget);
+
+      await teardown(tester);
+    });
   });
 
   group('任务详情子步骤 UI', () {

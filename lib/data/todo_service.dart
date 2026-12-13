@@ -173,7 +173,10 @@ class TodoService {
   Stream<List<AttachmentRow>> watchAttachments(String taskId) =>
       (db.select(db.attachment)
             ..where((a) => a.taskId.equals(taskId) & a.deleted.equals(false))
-            ..orderBy([(a) => OrderingTerm.asc(a.createdAt)]))
+            ..orderBy([
+              (a) => OrderingTerm.asc(a.sortKey),
+              (a) => OrderingTerm.asc(a.createdAt),
+            ]))
           .watch();
 
   Stream<Set<String>> watchCachedBlobHashes() => db
@@ -537,6 +540,7 @@ class TodoService {
         'name': r.name,
         'size': r.size,
         'blobHash': r.blobHash,
+        'sortKey': r.sortKey,
         'createdAt': r.createdAt,
       };
 
@@ -552,10 +556,87 @@ class TodoService {
     onChanged();
   }
 
+  Future<List<AttachmentRow>> _orderedAttachments(String taskId) =>
+      (db.select(db.attachment)
+            ..where((a) => a.taskId.equals(taskId) & a.deleted.equals(false))
+            ..orderBy([
+              (a) => OrderingTerm.asc(a.sortKey),
+              (a) => OrderingTerm.asc(a.createdAt),
+            ]))
+          .get();
+
+  Future<List<AttachmentRow>> _renumberAttachments(
+      List<AttachmentRow> atts) async {
+    final result = <AttachmentRow>[];
+    for (var i = 0; i < atts.length; i++) {
+      final key = (i + 1) * sortGap;
+      if (atts[i].sortKey == key) {
+        result.add(atts[i]);
+        continue;
+      }
+      final row = atts[i].copyWith(sortKey: key);
+      await _putAttachment(row);
+      result.add(row);
+    }
+    logInfo('done, 附件排序键间隙不足重排, task: ${atts.first.taskId}, '
+        'count: ${atts.length}');
+    return result;
+  }
+
+  Future<int> _attachmentSlotKey(List<AttachmentRow> atts, int index) async {
+    final prev = index > 0 ? atts[index - 1] : null;
+    final next = index < atts.length ? atts[index] : null;
+    if (prev == null && next == null) {
+      return sortGap;
+    }
+    if (prev == null) {
+      final key = next!.sortKey ~/ 2;
+      if (key < next.sortKey) {
+        return key;
+      }
+    } else if (next == null) {
+      return prev.sortKey + sortGap;
+    } else {
+      final key = prev.sortKey + (next.sortKey - prev.sortKey) ~/ 2;
+      if (key > prev.sortKey) {
+        return key;
+      }
+    }
+    final renumbered = await _renumberAttachments(atts);
+    if (index == 0) {
+      return renumbered.first.sortKey ~/ 2;
+    }
+    final newPrev = renumbered[index - 1];
+    final newNext =
+        index < renumbered.length ? renumbered[index] : null;
+    return newNext == null
+        ? newPrev.sortKey + sortGap
+        : newPrev.sortKey + (newNext.sortKey - newPrev.sortKey) ~/ 2;
+  }
+
+  Future<void> moveAttachment(
+      AttachmentRow row, AttachmentRow? prev, AttachmentRow? next) async {
+    final rest = (await _orderedAttachments(row.taskId))
+        .where((a) => a.id != row.id)
+        .toList();
+    var index = rest.length;
+    if (prev == null) {
+      index = 0;
+    } else {
+      final i = rest.indexWhere((a) => a.id == prev.id);
+      if (i >= 0) {
+        index = i + 1;
+      }
+    }
+    final key = await _attachmentSlotKey(rest, index);
+    await _putAttachment(row.copyWith(sortKey: key));
+  }
+
   Future<String> addAttachment({
     required String taskId,
     required String name,
     required Uint8List bytes,
+    int? insertIndex,
   }) async {
     if (bytes.length > maxAttachmentBytes) {
       logInfo('skip, 附件超过单文件上限, name: $name, '
@@ -566,6 +647,11 @@ class TodoService {
     final id = const Uuid().v4();
     await db.transaction(() async {
       await store.putBlob(hash, bytes);
+      final atts = await _orderedAttachments(taskId);
+      final index = insertIndex == null
+          ? atts.length
+          : insertIndex.clamp(0, atts.length).toInt();
+      final key = await _attachmentSlotKey(atts, index);
       await store.upsert(SyncRecord(
         table: 'attachment',
         id: id,
@@ -577,6 +663,7 @@ class TodoService {
           'name': name,
           'size': bytes.length,
           'blobHash': hash,
+          'sortKey': key,
           'createdAt': _now,
         },
       ));

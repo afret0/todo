@@ -2513,6 +2513,18 @@ class $AttachmentTable extends Attachment
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _sortKeyMeta = const VerificationMeta(
+    'sortKey',
+  );
+  @override
+  late final GeneratedColumn<int> sortKey = GeneratedColumn<int>(
+    'sort_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -2568,6 +2580,7 @@ class $AttachmentTable extends Attachment
     name,
     size,
     blobHash,
+    sortKey,
     createdAt,
     updatedAt,
     deleted,
@@ -2621,6 +2634,12 @@ class $AttachmentTable extends Attachment
       );
     } else if (isInserting) {
       context.missing(_blobHashMeta);
+    }
+    if (data.containsKey('sort_key')) {
+      context.handle(
+        _sortKeyMeta,
+        sortKey.isAcceptableOrUnknown(data['sort_key']!, _sortKeyMeta),
+      );
     }
     if (data.containsKey('created_at')) {
       context.handle(
@@ -2684,6 +2703,10 @@ class $AttachmentTable extends Attachment
         DriftSqlType.string,
         data['${effectivePrefix}blob_hash'],
       )!,
+      sortKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sort_key'],
+      )!,
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}created_at'],
@@ -2715,6 +2738,7 @@ class AttachmentRow extends DataClass implements Insertable<AttachmentRow> {
   final String name;
   final int size;
   final String blobHash;
+  final int sortKey;
   final int createdAt;
   final int updatedAt;
   final bool deleted;
@@ -2725,6 +2749,7 @@ class AttachmentRow extends DataClass implements Insertable<AttachmentRow> {
     required this.name,
     required this.size,
     required this.blobHash,
+    required this.sortKey,
     required this.createdAt,
     required this.updatedAt,
     required this.deleted,
@@ -2738,6 +2763,7 @@ class AttachmentRow extends DataClass implements Insertable<AttachmentRow> {
     map['name'] = Variable<String>(name);
     map['size'] = Variable<int>(size);
     map['blob_hash'] = Variable<String>(blobHash);
+    map['sort_key'] = Variable<int>(sortKey);
     map['created_at'] = Variable<int>(createdAt);
     map['updated_at'] = Variable<int>(updatedAt);
     map['deleted'] = Variable<bool>(deleted);
@@ -2752,6 +2778,7 @@ class AttachmentRow extends DataClass implements Insertable<AttachmentRow> {
       name: Value(name),
       size: Value(size),
       blobHash: Value(blobHash),
+      sortKey: Value(sortKey),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       deleted: Value(deleted),
@@ -2770,6 +2797,7 @@ class AttachmentRow extends DataClass implements Insertable<AttachmentRow> {
       name: serializer.fromJson<String>(json['name']),
       size: serializer.fromJson<int>(json['size']),
       blobHash: serializer.fromJson<String>(json['blobHash']),
+      sortKey: serializer.fromJson<int>(json['sortKey']),
       createdAt: serializer.fromJson<int>(json['createdAt']),
       updatedAt: serializer.fromJson<int>(json['updatedAt']),
       deleted: serializer.fromJson<bool>(json['deleted']),
@@ -2785,6 +2813,7 @@ class AttachmentRow extends DataClass implements Insertable<AttachmentRow> {
       'name': serializer.toJson<String>(name),
       'size': serializer.toJson<int>(size),
       'blobHash': serializer.toJson<String>(blobHash),
+      'sortKey': serializer.toJson<int>(sortKey),
       'createdAt': serializer.toJson<int>(createdAt),
       'updatedAt': serializer.toJson<int>(updatedAt),
       'deleted': serializer.toJson<bool>(deleted),
@@ -2798,6 +2827,7 @@ class AttachmentRow extends DataClass implements Insertable<AttachmentRow> {
     String? name,
     int? size,
     String? blobHash,
+    int? sortKey,
     int? createdAt,
     int? updatedAt,
     bool? deleted,
@@ -2808,6 +2838,7 @@ class AttachmentRow extends DataClass implements Insertable<AttachmentRow> {
     name: name ?? this.name,
     size: size ?? this.size,
     blobHash: blobHash ?? this.blobHash,
+    sortKey: sortKey ?? this.sortKey,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     deleted: deleted ?? this.deleted,
@@ -2820,6 +2851,7 @@ class AttachmentRow extends DataClass implements Insertable<AttachmentRow> {
       name: data.name.present ? data.name.value : this.name,
       size: data.size.present ? data.size.value : this.size,
       blobHash: data.blobHash.present ? data.blobHash.value : this.blobHash,
+      sortKey: data.sortKey.present ? data.sortKey.value : this.sortKey,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       deleted: data.deleted.present ? data.deleted.value : this.deleted,
@@ -2837,6 +2869,7 @@ class AttachmentRow extends DataClass implements Insertable<AttachmentRow> {
           ..write('name: $name, ')
           ..write('size: $size, ')
           ..write('blobHash: $blobHash, ')
+          ..write('sortKey: $sortKey, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deleted: $deleted, ')
@@ -2852,6 +2885,7 @@ class AttachmentRow extends DataClass implements Insertable<AttachmentRow> {
     name,
     size,
     blobHash,
+    sortKey,
     createdAt,
     updatedAt,
     deleted,
@@ -2866,6 +2900,7 @@ class AttachmentRow extends DataClass implements Insertable<AttachmentRow> {
           other.name == this.name &&
           other.size == this.size &&
           other.blobHash == this.blobHash &&
+          other.sortKey == this.sortKey &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.deleted == this.deleted &&
@@ -2878,6 +2913,7 @@ class AttachmentCompanion extends UpdateCompanion<AttachmentRow> {
   final Value<String> name;
   final Value<int> size;
   final Value<String> blobHash;
+  final Value<int> sortKey;
   final Value<int> createdAt;
   final Value<int> updatedAt;
   final Value<bool> deleted;
@@ -2889,6 +2925,7 @@ class AttachmentCompanion extends UpdateCompanion<AttachmentRow> {
     this.name = const Value.absent(),
     this.size = const Value.absent(),
     this.blobHash = const Value.absent(),
+    this.sortKey = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.deleted = const Value.absent(),
@@ -2901,6 +2938,7 @@ class AttachmentCompanion extends UpdateCompanion<AttachmentRow> {
     required String name,
     required int size,
     required String blobHash,
+    this.sortKey = const Value.absent(),
     required int createdAt,
     required int updatedAt,
     this.deleted = const Value.absent(),
@@ -2920,6 +2958,7 @@ class AttachmentCompanion extends UpdateCompanion<AttachmentRow> {
     Expression<String>? name,
     Expression<int>? size,
     Expression<String>? blobHash,
+    Expression<int>? sortKey,
     Expression<int>? createdAt,
     Expression<int>? updatedAt,
     Expression<bool>? deleted,
@@ -2932,6 +2971,7 @@ class AttachmentCompanion extends UpdateCompanion<AttachmentRow> {
       if (name != null) 'name': name,
       if (size != null) 'size': size,
       if (blobHash != null) 'blob_hash': blobHash,
+      if (sortKey != null) 'sort_key': sortKey,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (deleted != null) 'deleted': deleted,
@@ -2946,6 +2986,7 @@ class AttachmentCompanion extends UpdateCompanion<AttachmentRow> {
     Value<String>? name,
     Value<int>? size,
     Value<String>? blobHash,
+    Value<int>? sortKey,
     Value<int>? createdAt,
     Value<int>? updatedAt,
     Value<bool>? deleted,
@@ -2958,6 +2999,7 @@ class AttachmentCompanion extends UpdateCompanion<AttachmentRow> {
       name: name ?? this.name,
       size: size ?? this.size,
       blobHash: blobHash ?? this.blobHash,
+      sortKey: sortKey ?? this.sortKey,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       deleted: deleted ?? this.deleted,
@@ -2983,6 +3025,9 @@ class AttachmentCompanion extends UpdateCompanion<AttachmentRow> {
     }
     if (blobHash.present) {
       map['blob_hash'] = Variable<String>(blobHash.value);
+    }
+    if (sortKey.present) {
+      map['sort_key'] = Variable<int>(sortKey.value);
     }
     if (createdAt.present) {
       map['created_at'] = Variable<int>(createdAt.value);
@@ -3010,6 +3055,7 @@ class AttachmentCompanion extends UpdateCompanion<AttachmentRow> {
           ..write('name: $name, ')
           ..write('size: $size, ')
           ..write('blobHash: $blobHash, ')
+          ..write('sortKey: $sortKey, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deleted: $deleted, ')
@@ -4868,6 +4914,7 @@ typedef $$AttachmentTableCreateCompanionBuilder = AttachmentCompanion Function({
   required String name,
   required int size,
   required String blobHash,
+  Value<int> sortKey,
   required int createdAt,
   required int updatedAt,
   Value<bool> deleted,
@@ -4880,6 +4927,7 @@ typedef $$AttachmentTableUpdateCompanionBuilder = AttachmentCompanion Function({
   Value<String> name,
   Value<int> size,
   Value<String> blobHash,
+  Value<int> sortKey,
   Value<int> createdAt,
   Value<int> updatedAt,
   Value<bool> deleted,
@@ -4918,6 +4966,11 @@ class $$AttachmentTableFilterComposer
 
   ColumnFilters<String> get blobHash => $composableBuilder(
     column: $table.blobHash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sortKey => $composableBuilder(
+    column: $table.sortKey,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4976,6 +5029,11 @@ class $$AttachmentTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get sortKey => $composableBuilder(
+    column: $table.sortKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -5020,6 +5078,9 @@ class $$AttachmentTableAnnotationComposer
 
   GeneratedColumn<String> get blobHash =>
       $composableBuilder(column: $table.blobHash, builder: (column) => column);
+
+  GeneratedColumn<int> get sortKey =>
+      $composableBuilder(column: $table.sortKey, builder: (column) => column);
 
   GeneratedColumn<int> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -5072,6 +5133,7 @@ class $$AttachmentTableTableManager
                 Value<String> name = const Value.absent(),
                 Value<int> size = const Value.absent(),
                 Value<String> blobHash = const Value.absent(),
+                Value<int> sortKey = const Value.absent(),
                 Value<int> createdAt = const Value.absent(),
                 Value<int> updatedAt = const Value.absent(),
                 Value<bool> deleted = const Value.absent(),
@@ -5083,6 +5145,7 @@ class $$AttachmentTableTableManager
                 name: name,
                 size: size,
                 blobHash: blobHash,
+                sortKey: sortKey,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 deleted: deleted,
@@ -5096,6 +5159,7 @@ class $$AttachmentTableTableManager
                 required String name,
                 required int size,
                 required String blobHash,
+                Value<int> sortKey = const Value.absent(),
                 required int createdAt,
                 required int updatedAt,
                 Value<bool> deleted = const Value.absent(),
@@ -5107,6 +5171,7 @@ class $$AttachmentTableTableManager
                 name: name,
                 size: size,
                 blobHash: blobHash,
+                sortKey: sortKey,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 deleted: deleted,

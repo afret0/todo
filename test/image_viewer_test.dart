@@ -20,6 +20,7 @@ AttachmentRow row(String id, String name) => AttachmentRow(
       name: name,
       size: pngBytes.length,
       blobHash: 'h-$id',
+      sortKey: 0,
       createdAt: 1,
       updatedAt: 1,
       deleted: false,

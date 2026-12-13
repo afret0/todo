@@ -98,6 +98,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   final Set<String> _busyBlobs = {};
   final Set<String> _autoFetchTried = {};
   List<AttachmentRow> _attachments = const [];
+  String? _hoverAttachmentId;
 
   TodoService get service => widget.service;
 
@@ -497,10 +498,12 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   Future<void> _addAttachments() =>
       _pickAndAdd(widget.pickFiles ?? pickAttachments, '选择文件失败');
 
-  Future<void> _addImages() =>
-      _pickAndAdd(widget.pickImages ?? pickImages, '选择图片失败');
+  Future<void> _addImages() => _pickAndAdd(
+      widget.pickImages ?? pickImages, '选择图片失败',
+      insertIndex: 1);
 
-  Future<void> _pickAndAdd(PickAttachmentsFn pick, String pickFailMsg) async {
+  Future<void> _pickAndAdd(PickAttachmentsFn pick, String pickFailMsg,
+      {int? insertIndex}) async {
     final row = _row;
     if (row == null) {
       return;
@@ -516,6 +519,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     if (!mounted || picked.isEmpty) {
       return;
     }
+    var index = insertIndex;
     for (final f in picked) {
       final current = _row;
       if (!mounted || current == null || current.id != row.id) {
@@ -524,7 +528,10 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       }
       try {
         await service.addAttachment(
-            taskId: row.id, name: f.name, bytes: f.bytes);
+            taskId: row.id, name: f.name, bytes: f.bytes, insertIndex: index);
+        if (index != null) {
+          index++;
+        }
       } on ArgumentError {
         _snack('「${f.name}」超过 25MB 上限');
       } catch (err) {
@@ -833,24 +840,66 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     }
   }
 
-  Widget _attachmentTile(AttachmentRow a, bool cached) {
+  Widget _attachmentDragHandle(int index, bool visible) {
+    final scheme = Theme.of(context).colorScheme;
+    return IgnorePointer(
+      ignoring: !visible,
+      child: Opacity(
+        opacity: visible ? 1 : 0,
+        child: GestureDetector(
+          onLongPress: () {},
+          child: ReorderableDragStartListener(
+            index: index,
+            child: Padding(
+              padding: const EdgeInsets.all(TSpacing.xs),
+              child: Icon(Icons.drag_handle,
+                  size: 18, color: scheme.onSurfaceVariant),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _attachmentTile(AttachmentRow a, bool cached, int index) {
+    final mobile = defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+    final handleVisible = mobile || _hoverAttachmentId == a.id;
+    final Widget tile;
     if (_isImageName(a.name) && cached) {
-      return _ImageAttachmentCard(
-        key: ValueKey('attachment-${a.id}'),
+      tile = _ImageAttachmentCard(
         attachment: a,
         loadBytes: () => widget.controller.ensureBlob(a.blobHash),
         onOpen: () => _openImage(a),
         onMenu: (pos) => _attachmentMenu(a, pos),
+        dragHandle: _attachmentDragHandle(index, handleVisible),
       );
+    } else {
+      tile = _fileAttachmentTile(a, cached, index, handleVisible);
     }
-    return _fileAttachmentTile(a, cached);
+    return KeyedSubtree(
+      key: ValueKey('attachment-${a.id}'),
+      child: MouseRegion(
+        onEnter: (_) {
+          if (_hoverAttachmentId != a.id) {
+            setState(() => _hoverAttachmentId = a.id);
+          }
+        },
+        onExit: (_) {
+          if (_hoverAttachmentId == a.id) {
+            setState(() => _hoverAttachmentId = null);
+          }
+        },
+        child: tile,
+      ),
+    );
   }
 
-  Widget _fileAttachmentTile(AttachmentRow a, bool cached) {
+  Widget _fileAttachmentTile(
+      AttachmentRow a, bool cached, int index, bool handleVisible) {
     final scheme = Theme.of(context).colorScheme;
     final busy = _busyBlobs.contains(a.blobHash);
     return Padding(
-      key: ValueKey('attachment-${a.id}'),
       padding: const EdgeInsets.symmetric(
           horizontal: TSpacing.lg, vertical: TSpacing.xs / 2),
       child: GestureDetector(
@@ -892,6 +941,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                 else if (!cached)
                   Icon(Icons.cloud_download_outlined,
                       size: 18, color: scheme.onSurfaceVariant),
+                _attachmentDragHandle(index, handleVisible),
               ]),
             ),
           ),
@@ -1108,10 +1158,26 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                             final cached = cachedSnap.data ?? const <String>{};
                             _attachments = atts;
                             _prefetchImages(atts, cached);
-                            return Column(children: [
-                              for (final a in atts)
-                                _attachmentTile(a, cached.contains(a.blobHash)),
-                            ]);
+                            return ReorderableListView(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              buildDefaultDragHandles: false,
+                              onReorderItem: (oldIndex, newIndex) {
+                                final moved = atts[oldIndex];
+                                final rest = [...atts]..removeAt(oldIndex);
+                                final prev =
+                                    newIndex > 0 ? rest[newIndex - 1] : null;
+                                final next = newIndex < rest.length
+                                    ? rest[newIndex]
+                                    : null;
+                                service.moveAttachment(moved, prev, next);
+                              },
+                              children: [
+                                for (var i = 0; i < atts.length; i++)
+                                  _attachmentTile(atts[i],
+                                      cached.contains(atts[i].blobHash), i),
+                              ],
+                            );
                           },
                         );
                       },
@@ -1170,17 +1236,18 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
 
 class _ImageAttachmentCard extends StatefulWidget {
   const _ImageAttachmentCard({
-    super.key,
     required this.attachment,
     required this.loadBytes,
     required this.onOpen,
     required this.onMenu,
+    required this.dragHandle,
   });
 
   final AttachmentRow attachment;
   final Future<Uint8List> Function() loadBytes;
   final VoidCallback onOpen;
   final void Function(Offset globalPosition) onMenu;
+  final Widget dragHandle;
 
   @override
   State<_ImageAttachmentCard> createState() => _ImageAttachmentCardState();
@@ -1291,7 +1358,22 @@ class _ImageAttachmentCardState extends State<_ImageAttachmentCard> {
             onLongPressStart: (d) => widget.onMenu(d.globalPosition),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(TRadius.md),
-              child: SizedBox(width: _maxW, height: height, child: content),
+              child: SizedBox(
+                width: _maxW,
+                height: height,
+                child: Stack(children: [
+                  Positioned.fill(child: content),
+                  Positioned(
+                    top: TSpacing.xs,
+                    right: TSpacing.xs,
+                    child: Material(
+                      color: scheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(TRadius.sm),
+                      child: widget.dragHandle,
+                    ),
+                  ),
+                ]),
+              ),
             ),
           ),
         ),

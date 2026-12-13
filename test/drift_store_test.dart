@@ -175,6 +175,11 @@ void main() {
           'created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, '
           'deleted INTEGER NOT NULL DEFAULT 0, origin_device TEXT NOT NULL)');
       raw.execute("INSERT INTO step VALUES ('s1','t1','旧步骤',NULL,0,1,1,0,'d')");
+      raw.execute('CREATE TABLE attachment (id TEXT NOT NULL PRIMARY KEY, '
+          'task_id TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, '
+          'blob_hash TEXT NOT NULL, created_at INTEGER NOT NULL, '
+          'updated_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, '
+          'origin_device TEXT NOT NULL)');
       raw.execute('PRAGMA user_version = 1');
     }));
     final legacyStore = DriftSyncStore(legacy);
@@ -202,6 +207,24 @@ void main() {
     expect(
         (await legacyStore.record('step', 's2'))!.payload['parentStepId'],
         's1');
+    await legacy.close();
+  });
+
+  test('v3 旧库迁移出 attachment.sort_key 且数据保留', () async {
+    final legacy = AppDb(NativeDatabase.memory(setup: (raw) {
+      raw.execute('CREATE TABLE attachment (id TEXT NOT NULL PRIMARY KEY, '
+          'task_id TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, '
+          'blob_hash TEXT NOT NULL, created_at INTEGER NOT NULL, '
+          'updated_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, '
+          'origin_device TEXT NOT NULL)');
+      raw.execute(
+          "INSERT INTO attachment VALUES ('a1','t1','旧附件',3,'h1',1,1,0,'d')");
+      raw.execute('PRAGMA user_version = 3');
+    }));
+    final legacyStore = DriftSyncStore(legacy);
+    final old = await legacyStore.record('attachment', 'a1');
+    expect(old!.payload['name'], '旧附件');
+    expect(old.payload['sortKey'], 0);
     await legacy.close();
   });
 }

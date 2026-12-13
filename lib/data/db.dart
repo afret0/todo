@@ -89,6 +89,7 @@ class Attachment extends Table {
   TextColumn get name => text()();
   IntColumn get size => integer()();
   TextColumn get blobHash => text()();
+  IntColumn get sortKey => integer().withDefault(const Constant(0))();
   IntColumn get createdAt => integer()();
   IntColumn get updatedAt => integer()();
   BoolColumn get deleted => boolean().withDefault(const Constant(false))();
@@ -151,7 +152,7 @@ class AppDb extends _$AppDb {
   AppDb(super.e);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -161,6 +162,9 @@ class AppDb extends _$AppDb {
           }
           if (from < 3) {
             await m.addColumn(step, step.parentStepId);
+          }
+          if (from < 4) {
+            await m.addColumn(attachment, attachment.sortKey);
           }
         },
       );

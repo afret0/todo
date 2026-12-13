@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:todo/data/db.dart';
 import 'package:todo/data/drift_store.dart';
 import 'package:todo/data/todo_service.dart';
+import 'package:todo/sync/record.dart';
 
 int ms(int y, int m, int d) => DateTime(y, m, d).millisecondsSinceEpoch;
 
@@ -418,6 +419,132 @@ void main() {
 
     await service.deleteAttachment(await attRow(other));
     expect(await db.select(db.blobCache).get(), isEmpty);
+  });
+
+  group('附件排序', () {
+    Future<String> newTask(String title) async {
+      await service.seedDefaultList();
+      return service.addTask(
+          listId: TodoService.defaultListId, title: title);
+    }
+
+    Future<AttachmentRow> attRow(String id) =>
+        (db.select(db.attachment)..where((a) => a.id.equals(id))).getSingle();
+
+    Future<List<String>> names(String taskId) async =>
+        (await service.watchAttachments(taskId).first)
+            .map((a) => a.name)
+            .toList();
+
+    Future<void> putLegacy(String taskId, String id, int at) =>
+        store.upsert(SyncRecord(
+          table: 'attachment',
+          id: id,
+          deleted: false,
+          updatedAt: at,
+          deviceId: 'dev-b',
+          payload: {
+            'taskId': taskId,
+            'name': id,
+            'size': 1,
+            'blobHash': 'h-$id',
+            'createdAt': at,
+          },
+        ));
+
+    test('新附件 sortKey 递增追加末尾且 payload 带 sortKey', () async {
+      final taskId = await newTask('a');
+      final a = await service.addAttachment(
+          taskId: taskId, name: 'a', bytes: Uint8List.fromList([1]));
+      final b = await service.addAttachment(
+          taskId: taskId, name: 'b', bytes: Uint8List.fromList([2]));
+      expect((await attRow(a)).sortKey, TodoService.sortGap);
+      expect((await attRow(b)).sortKey, TodoService.sortGap * 2);
+      expect((await store.record('attachment', b))!.payload['sortKey'],
+          TodoService.sortGap * 2);
+      expect(await names(taskId), ['a', 'b']);
+    });
+
+    test('insertIndex 空表钳到首位, 多图连插第二位保持选择顺序', () async {
+      final taskId = await newTask('a');
+      final bytes = Uint8List.fromList([1]);
+      await service.addAttachment(taskId: taskId, name: 'a', bytes: bytes);
+      final b = await service.addAttachment(
+          taskId: taskId, name: 'b', bytes: bytes);
+      await service.addAttachment(taskId: taskId, name: 'c', bytes: bytes);
+      final n1 = await service.addAttachment(
+          taskId: taskId, name: 'n1', bytes: bytes, insertIndex: 1);
+      await service.addAttachment(
+          taskId: taskId, name: 'n2', bytes: bytes, insertIndex: 2);
+      expect(await names(taskId), ['a', 'n1', 'n2', 'b', 'c']);
+      expect((await attRow(n1)).sortKey, TodoService.sortGap * 3 ~/ 2);
+      expect((await attRow(n1)).sortKey,
+          lessThan((await attRow(b)).sortKey));
+
+      final empty = await newTask('b');
+      await service.addAttachment(
+          taskId: empty, name: 'x', bytes: bytes, insertIndex: 1);
+      expect(await names(empty), ['x']);
+    });
+
+    test('moveAttachment 中点插值与拖到首尾', () async {
+      final taskId = await newTask('a');
+      final bytes = Uint8List.fromList([1]);
+      final a = await service.addAttachment(
+          taskId: taskId, name: 'a', bytes: bytes);
+      final b = await service.addAttachment(
+          taskId: taskId, name: 'b', bytes: bytes);
+      final c = await service.addAttachment(
+          taskId: taskId, name: 'c', bytes: bytes);
+
+      await service.moveAttachment(
+          await attRow(c), await attRow(a), await attRow(b));
+      expect((await attRow(c)).sortKey, TodoService.sortGap * 3 ~/ 2);
+      expect(await names(taskId), ['a', 'c', 'b']);
+
+      await service.moveAttachment(await attRow(c), null, await attRow(a));
+      expect((await attRow(c)).sortKey, TodoService.sortGap ~/ 2);
+      expect(await names(taskId), ['c', 'a', 'b']);
+
+      await service.moveAttachment(await attRow(c), await attRow(b), null);
+      expect((await attRow(c)).sortKey, TodoService.sortGap * 3);
+      expect(await names(taskId), ['a', 'b', 'c']);
+    });
+
+    test('旧附件无 sortKey 保时间序, 插第二触发重排保序', () async {
+      final taskId = await newTask('a');
+      await putLegacy(taskId, 'l1', 1);
+      await putLegacy(taskId, 'l2', 2);
+      await putLegacy(taskId, 'l3', 3);
+      expect(await names(taskId), ['l1', 'l2', 'l3']);
+      expect((await attRow('l1')).sortKey, 0);
+
+      final n = await service.addAttachment(
+          taskId: taskId,
+          name: 'n',
+          bytes: Uint8List.fromList([9]),
+          insertIndex: 1);
+      expect(await names(taskId), ['l1', 'n', 'l2', 'l3']);
+      expect((await attRow('l1')).sortKey, TodoService.sortGap);
+      expect((await attRow(n)).sortKey, TodoService.sortGap * 3 ~/ 2);
+      expect((await store.record('attachment', 'l2'))!.payload['sortKey'],
+          TodoService.sortGap * 2);
+    });
+
+    test('拖到两条同键旧附件之间触发重排', () async {
+      final taskId = await newTask('a');
+      await putLegacy(taskId, 'l1', 1);
+      await putLegacy(taskId, 'l2', 2);
+      final x = await service.addAttachment(
+          taskId: taskId, name: 'x', bytes: Uint8List.fromList([9]));
+      expect(await names(taskId), ['l1', 'l2', 'x']);
+
+      await service.moveAttachment(
+          await attRow(x), await attRow('l1'), await attRow('l2'));
+      expect(await names(taskId), ['l1', 'x', 'l2']);
+      expect((await attRow('l1')).sortKey, TodoService.sortGap);
+      expect((await attRow(x)).sortKey, TodoService.sortGap * 3 ~/ 2);
+    });
   });
 
   test('删除任务与删除清单级联清掉无活引用的本地字节', () async {
