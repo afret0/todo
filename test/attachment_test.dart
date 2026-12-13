@@ -589,6 +589,123 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     });
 
+    testWidgets('图片卡手柄拖动排序', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      await initHarness(tester);
+      late String i3;
+      await tester.runAsync(() async {
+        await service.addAttachment(
+            taskId: taskId, name: 'p1.png', bytes: pngBytes);
+        await service.addAttachment(
+            taskId: taskId,
+            name: 'p2.png',
+            bytes: Uint8List.fromList([...pngBytes, 1]));
+        i3 = await service.addAttachment(
+            taskId: taskId,
+            name: 'p3.png',
+            bytes: Uint8List.fromList([...pngBytes, 2]));
+      });
+      pumpPage(tester);
+      await settle(tester);
+      await settle(tester);
+      expect(find.byType(Image), findsNWidgets(3));
+
+      final k3 = ValueKey('attachment-$i3');
+      await tester.ensureVisible(find.byKey(k3));
+      await tester.pump();
+      final handle = find.descendant(
+          of: find.byKey(k3), matching: find.byIcon(Icons.drag_handle));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.byKey(k3)));
+      await tester.pump();
+
+      final handleCenter = tester.getCenter(handle);
+      final rowHeight = tester.getRect(find.byKey(k3)).height;
+      final drag = await tester.startGesture(handleCenter);
+      await drag.moveTo(handleCenter - Offset(0, rowHeight * 0.75));
+      await tester.pump();
+      await drag.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      late List<String> order;
+      await tester.runAsync(() async {
+        for (var i = 0; i < 50; i++) {
+          order = (await service.watchAttachments(taskId).first)
+              .map((a) => a.name)
+              .toList();
+          if (order.join(',') == 'p1.png,p3.png,p2.png') {
+            break;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      expect(order, ['p1.png', 'p3.png', 'p2.png']);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 20));
+      await teardown(tester);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('手柄按住超过长按时限仍可拖动不弹菜单', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      await initHarness(tester);
+      late String i3;
+      await tester.runAsync(() async {
+        await service.addAttachment(
+            taskId: taskId, name: 'f1.txt', bytes: bytes);
+        await service.addAttachment(
+            taskId: taskId, name: 'f2.txt', bytes: bytes);
+        i3 = await service.addAttachment(
+            taskId: taskId, name: 'f3.txt', bytes: bytes);
+      });
+      pumpPage(tester);
+      await settle(tester);
+
+      final k3 = ValueKey('attachment-$i3');
+      final handle = find.descendant(
+          of: find.byKey(k3), matching: find.byIcon(Icons.drag_handle));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.text('f3.txt')));
+      await tester.pump();
+
+      final handleCenter = tester.getCenter(handle);
+      final rowHeight = tester.getRect(find.byKey(k3)).height;
+      final drag = await tester.startGesture(handleCenter);
+      await tester.pump(const Duration(milliseconds: 600));
+      await drag.moveTo(handleCenter - Offset(0, rowHeight * 0.75));
+      await tester.pump();
+      await drag.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      late List<String> order;
+      await tester.runAsync(() async {
+        for (var i = 0; i < 50; i++) {
+          order = (await service.watchAttachments(taskId).first)
+              .map((a) => a.name)
+              .toList();
+          if (order.join(',') == 'f1.txt,f3.txt,f2.txt') {
+            break;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      expect(order, ['f1.txt', 'f3.txt', 'f2.txt']);
+      expect(find.text('f3.txt'), findsOneWidget);
+      expect(find.text('另存为'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 20));
+      await teardown(tester);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
     testWidgets('保存全部图片按拖后显示顺序而非添加时间', (tester) async {
       final otherBytes = Uint8List.fromList([...pngBytes, 9]);
       final otherHash = sha256.convert(otherBytes).toString();

@@ -846,10 +846,10 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       ignoring: !visible,
       child: Opacity(
         opacity: visible ? 1 : 0,
-        child: GestureDetector(
-          onLongPress: () {},
-          child: ReorderableDragStartListener(
-            index: index,
+        child: ReorderableDragStartListener(
+          index: index,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
             child: Padding(
               padding: const EdgeInsets.all(TSpacing.xs),
               child: Icon(Icons.drag_handle,
@@ -902,48 +902,55 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     return Padding(
       padding: const EdgeInsets.symmetric(
           horizontal: TSpacing.lg, vertical: TSpacing.xs / 2),
-      child: GestureDetector(
-        onSecondaryTapDown: (d) => _attachmentMenu(a, d.globalPosition),
-        onLongPressStart: (d) => _attachmentMenu(a, d.globalPosition),
-        child: Material(
-          color: scheme.surfaceContainerLow,
+      child: Material(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(TRadius.md),
+        child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           borderRadius: BorderRadius.circular(TRadius.md),
-          child: InkWell(
-            mouseCursor: WidgetStateMouseCursor.clickable,
-            borderRadius: BorderRadius.circular(TRadius.md),
-            onTap: () => _openAttachment(a),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                  horizontal: TSpacing.lg, vertical: TSpacing.sm),
-              child: Row(children: [
-                Icon(_fileIcon(a.name),
-                    size: 20, color: scheme.onSurfaceVariant),
-                const SizedBox(width: TSpacing.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(a.name,
-                          maxLines: 1, overflow: TextOverflow.ellipsis),
-                      Text(fmtBytes(a.size),
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(color: scheme.onSurfaceVariant)),
-                    ],
-                  ),
+          onTap: () => _openAttachment(a),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+                horizontal: TSpacing.lg, vertical: TSpacing.sm),
+            child: Row(children: [
+              Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onSecondaryTapDown: (d) =>
+                      _attachmentMenu(a, d.globalPosition),
+                  onLongPressStart: (d) =>
+                      _attachmentMenu(a, d.globalPosition),
+                  child: Row(children: [
+                    Icon(_fileIcon(a.name),
+                        size: 20, color: scheme.onSurfaceVariant),
+                    const SizedBox(width: TSpacing.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(a.name,
+                              maxLines: 1, overflow: TextOverflow.ellipsis),
+                          Text(fmtBytes(a.size),
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(color: scheme.onSurfaceVariant)),
+                        ],
+                      ),
+                    ),
+                    if (busy)
+                      const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                    else if (!cached)
+                      Icon(Icons.cloud_download_outlined,
+                          size: 18, color: scheme.onSurfaceVariant),
+                  ]),
                 ),
-                if (busy)
-                  const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2))
-                else if (!cached)
-                  Icon(Icons.cloud_download_outlined,
-                      size: 18, color: scheme.onSurfaceVariant),
-                _attachmentDragHandle(index, handleVisible),
-              ]),
-            ),
+              ),
+              _attachmentDragHandle(index, handleVisible),
+            ]),
           ),
         ),
       ),
@@ -1350,32 +1357,35 @@ class _ImageAttachmentCardState extends State<_ImageAttachmentCard> {
           horizontal: TSpacing.lg, vertical: TSpacing.xs / 2),
       child: Align(
         alignment: Alignment.centerLeft,
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: GestureDetector(
-            onTap: widget.onOpen,
-            onSecondaryTapUp: (d) => widget.onMenu(d.globalPosition),
-            onLongPressStart: (d) => widget.onMenu(d.globalPosition),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(TRadius.md),
-              child: SizedBox(
-                width: _maxW,
-                height: height,
-                child: Stack(children: [
-                  Positioned.fill(child: content),
-                  Positioned(
-                    top: TSpacing.xs,
-                    right: TSpacing.xs,
-                    child: Material(
-                      color: scheme.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(TRadius.sm),
-                      child: widget.dragHandle,
-                    ),
+        child: SizedBox(
+          width: _maxW,
+          height: height,
+          child: Stack(children: [
+            Positioned.fill(
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: widget.onOpen,
+                  onSecondaryTapUp: (d) => widget.onMenu(d.globalPosition),
+                  onLongPressStart: (d) => widget.onMenu(d.globalPosition),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(TRadius.md),
+                    child: content,
                   ),
-                ]),
+                ),
               ),
             ),
-          ),
+            Positioned(
+              top: TSpacing.xs,
+              right: TSpacing.xs,
+              child: Material(
+                color: scheme.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(TRadius.sm),
+                child: widget.dragHandle,
+              ),
+            ),
+          ]),
         ),
       ),
     );
