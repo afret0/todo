@@ -45,7 +45,7 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   static const _smartViews = [
     ('myDay', '我的一天', Icons.wb_sunny_outlined),
     ('important', '重要', Icons.star_outline),
@@ -82,6 +82,13 @@ class _HomePageState extends State<HomePage> {
   String? _activeDetailTaskId;
   UpdateCheckLoop? _updateLoop;
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      widget.controller.syncNow(trigger: '前台');
+    }
+  }
+
   TodoService get service => widget.service;
 
   @override
@@ -109,9 +116,18 @@ class _HomePageState extends State<HomePage> {
         setState(() => _allSteps = rows);
       }
     });
+    WidgetsBinding.instance.addObserver(this);
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux) {
+      const MethodChannel('todo/app_active').setMethodCallHandler((call) async {
+        if (call.method == 'active') {
+          widget.controller.syncNow(trigger: '前台');
+        }
+      });
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         checkUpdateSilently(widget.controller.store, context);
+        widget.controller.syncNow(trigger: '启动');
       }
     });
     _updateLoop = UpdateCheckLoop(
@@ -124,6 +140,10 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     ShareImages.uninstall();
     _updateLoop?.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux) {
+      const MethodChannel('todo/app_active').setMethodCallHandler(null);
+    }
     widget.controller.removeListener(_syncListener);
     _addFocus.removeListener(_onAddFocusChanged);
     _listsSub?.cancel();

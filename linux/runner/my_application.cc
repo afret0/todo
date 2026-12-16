@@ -82,6 +82,18 @@ static void preview_method_call_cb(FlMethodChannel* channel,
   }
 }
 
+static void window_is_active_cb(FlMethodChannel* channel, GtkWindow* window,
+                                GParamSpec*) {
+  if (gtk_window_get_is_active(window)) {
+    fl_method_channel_invoke_method(channel, "active", nullptr, nullptr,
+                                    nullptr, nullptr);
+  }
+}
+
+static void active_channel_weak_notify(gpointer data, GObject*) {
+  g_object_unref(data);
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -145,6 +157,15 @@ static void my_application_activate(GApplication* application) {
   fl_method_channel_set_method_call_handler(
       preview_channel, preview_method_call_cb, g_object_ref(window),
       g_object_unref);
+
+  g_autoptr(FlStandardMethodCodec) active_codec = fl_standard_method_codec_new();
+  FlMethodChannel* active_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      "todo/app_active", FL_METHOD_CODEC(active_codec));
+  g_signal_connect_swapped(window, "notify::is-active",
+                           G_CALLBACK(window_is_active_cb), active_channel);
+  g_object_weak_ref(G_OBJECT(window), active_channel_weak_notify,
+                    active_channel);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

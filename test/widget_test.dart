@@ -110,18 +110,6 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     final backend = FakeBackend();
-    backend.objects[SyncLayout.segmentKey('dev-b', 1)] =
-        SyncLayout.encodeSegment([
-      const SyncRecord(
-          table: 'task',
-          id: 't1',
-          deleted: false,
-          updatedAt: 100,
-          deviceId: 'dev-b',
-          payload: {'listId': 'l1', 'title': 'x', 'createdAt': 1}),
-    ]);
-    backend.objects[SyncLayout.headKey('dev-b')] =
-        SyncLayout.encodeHead(const SyncHead(latestSeq: 1));
     final db = AppDb(NativeDatabase.memory());
     final store = DriftSyncStore(db);
     final controller = SyncController(
@@ -145,6 +133,23 @@ void main() {
     await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump();
+    tester
+        .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger))
+        .clearSnackBars();
+    await tester.pump();
+
+    backend.objects[SyncLayout.segmentKey('dev-b', 1)] =
+        SyncLayout.encodeSegment([
+      const SyncRecord(
+          table: 'task',
+          id: 't1',
+          deleted: false,
+          updatedAt: 100,
+          deviceId: 'dev-b',
+          payload: {'listId': 'l1', 'title': 'x', 'createdAt': 1}),
+    ]);
+    backend.objects[SyncLayout.headKey('dev-b')] =
+        SyncLayout.encodeHead(const SyncHead(latestSeq: 1));
 
     await tester.tap(find.byIcon(Icons.sync));
     await tester.pump();

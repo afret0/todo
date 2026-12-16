@@ -18,11 +18,15 @@ const Duration syncPollInterval = Duration(minutes: 5);
 const Duration syncDebounce = Duration(seconds: 2);
 
 class SyncController extends ChangeNotifier {
-  SyncController({required this.store, SyncBackend Function(SyncConfig)? backendFactory})
+  SyncController(
+      {required this.store,
+      SyncBackend Function(SyncConfig)? backendFactory,
+      this.roundStall})
       : _backendFactory = backendFactory ?? _defaultBackend;
 
   final SyncStore store;
   final SyncBackend Function(SyncConfig) _backendFactory;
+  final Future<void> Function()? roundStall;
 
   SyncConfig? config;
   String? deviceId;
@@ -137,6 +141,10 @@ class SyncController extends ChangeNotifier {
     lastError = null;
     notifyListeners();
     try {
+      final stall = roundStall;
+      if (stall != null) {
+        await stall();
+      }
       lastReport = await engine.syncNow();
       lastSyncAt = DateTime.now().millisecondsSinceEpoch;
     } catch (err) {
