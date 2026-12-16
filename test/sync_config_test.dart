@@ -18,6 +18,22 @@ void main() {
         'https://dav.example.com/other');
   });
 
+  test('坚果云 /dav/ 服务根自动补 todo/', () {
+    expect(normalizeWebdavUrl('https://dav.jianguoyun.com/dav/'),
+        'https://dav.jianguoyun.com/dav/todo/');
+    expect(normalizeWebdavUrl('https://dav.jianguoyun.com/dav'),
+        'https://dav.jianguoyun.com/dav/todo/');
+  });
+
+  test('坚果云已有子目录与其它主机 /dav/ 保持不变', () {
+    expect(normalizeWebdavUrl('https://dav.jianguoyun.com/dav/todo/'),
+        'https://dav.jianguoyun.com/dav/todo/');
+    expect(normalizeWebdavUrl('https://dav.jianguoyun.com/dav/other/'),
+        'https://dav.jianguoyun.com/dav/other/');
+    expect(normalizeWebdavUrl('https://dav.example.com/dav/'),
+        'https://dav.example.com/dav/');
+  });
+
   test('WebDAV 空串与非法串原样返回', () {
     expect(normalizeWebdavUrl(''), '');
     expect(normalizeWebdavUrl('   '), '');

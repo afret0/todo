@@ -87,10 +87,14 @@ String normalizeWebdavUrl(String raw) {
   if (uri == null || uri.scheme.isEmpty) {
     return url;
   }
-  if (uri.path.replaceAll('/', '').isNotEmpty) {
-    return url;
+  final path = uri.path.replaceAll('/', '');
+  if (path.isEmpty) {
+    return uri.replace(path: '/todo/').toString();
   }
-  return uri.replace(path: '/todo/').toString();
+  if (uri.host == 'dav.jianguoyun.com' && path == 'dav') {
+    return uri.replace(path: '/dav/todo/').toString();
+  }
+  return url;
 }
 
 String normalizeS3Prefix(String raw) {
