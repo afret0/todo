@@ -771,6 +771,117 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     });
 
+    testWidgets('桌面整张图片可直接拖动排序', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      tester.view.physicalSize = const Size(420, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await initHarness(tester);
+      late String i2;
+      await tester.runAsync(() async {
+        await service.addAttachment(
+            taskId: taskId, name: 'p1.png', bytes: pngBytes);
+        i2 = await service.addAttachment(
+            taskId: taskId,
+            name: 'p2.png',
+            bytes: Uint8List.fromList([...pngBytes, 1]));
+        await service.addAttachment(
+            taskId: taskId,
+            name: 'p3.png',
+            bytes: Uint8List.fromList([...pngBytes, 2]));
+      });
+      pumpPage(tester);
+      await settle(tester);
+      await settle(tester);
+      expect(find.byType(Image), findsNWidgets(3));
+
+      final k2 = ValueKey('attachment-$i2');
+      final body = tester.getCenter(find.descendant(
+          of: find.byKey(k2), matching: find.byType(Image)));
+      final rowHeight = tester.getRect(find.byKey(k2)).height;
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: body);
+      addTearDown(mouse.removePointer);
+      await tester.pump();
+      await mouse.down(body);
+      await tester.pump();
+      await mouse.moveTo(body + Offset(0, rowHeight));
+      await tester.pump();
+      await mouse.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      late List<String> order;
+      await tester.runAsync(() async {
+        for (var i = 0; i < 50; i++) {
+          order = (await service.watchAttachments(taskId).first)
+              .map((a) => a.name)
+              .toList();
+          if (order.join(',') == 'p1.png,p3.png,p2.png') {
+            break;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      expect(order, ['p1.png', 'p3.png', 'p2.png']);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 20));
+      await teardown(tester);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('桌面整行文件可直接拖动排序', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      await initHarness(tester);
+      late String i2;
+      await tester.runAsync(() async {
+        await service.addAttachment(
+            taskId: taskId, name: 'f1.txt', bytes: bytes);
+        i2 = await service.addAttachment(
+            taskId: taskId, name: 'f2.txt', bytes: bytes);
+        await service.addAttachment(
+            taskId: taskId, name: 'f3.txt', bytes: bytes);
+      });
+      pumpPage(tester);
+      await settle(tester);
+
+      final k2 = ValueKey('attachment-$i2');
+      final body = tester.getCenter(find.descendant(
+          of: find.byKey(k2), matching: find.text('f2.txt')));
+      final rowHeight = tester.getRect(find.byKey(k2)).height;
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: body);
+      addTearDown(mouse.removePointer);
+      await tester.pump();
+      await mouse.down(body);
+      await tester.pump();
+      await mouse.moveTo(body + Offset(0, rowHeight));
+      await tester.pump();
+      await mouse.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      late List<String> order;
+      await tester.runAsync(() async {
+        for (var i = 0; i < 50; i++) {
+          order = (await service.watchAttachments(taskId).first)
+              .map((a) => a.name)
+              .toList();
+          if (order.join(',') == 'f1.txt,f3.txt,f2.txt') {
+            break;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      expect(order, ['f1.txt', 'f3.txt', 'f2.txt']);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 20));
+      await teardown(tester);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
     testWidgets('手柄按住超过长按时限仍可拖动不弹菜单', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
       await initHarness(tester);

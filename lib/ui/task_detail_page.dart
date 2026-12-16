@@ -868,7 +868,8 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     );
   }
 
-  Widget _attachmentDragHandle(int index, bool visible, String name) {
+  Widget _attachmentDragHandle(int index, bool visible, String name,
+      {required bool draggable}) {
     final scheme = Theme.of(context).colorScheme;
     final grip = GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -878,17 +879,17 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
             size: 18, color: scheme.onSurfaceVariant),
       ),
     );
+    final Widget child = draggable
+        ? Draggable<int>(
+            data: index,
+            feedback: _dragFeedback(name),
+            childWhenDragging: Opacity(opacity: 0.4, child: grip),
+            child: grip,
+          )
+        : grip;
     return IgnorePointer(
       ignoring: !visible,
-      child: Opacity(
-        opacity: visible ? 1 : 0,
-        child: Draggable<int>(
-          data: index,
-          feedback: _dragFeedback(name),
-          childWhenDragging: Opacity(opacity: 0.4, child: grip),
-          child: grip,
-        ),
-      ),
+      child: Opacity(opacity: visible ? 1 : 0, child: child),
     );
   }
 
@@ -951,18 +952,31 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       AttachmentRow a, bool cached, int index, double rowWidth) {
     final mobile = defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS;
+    final wideDrag = !mobile;
     final handleVisible = mobile || _hoverAttachmentId == a.id;
-    final Widget tile;
+    Widget tile;
     if (isImageName(a.name) && cached) {
       tile = _ImageAttachmentCard(
         attachment: a,
         loadBytes: () => widget.controller.ensureBlob(a.blobHash),
         onOpen: () => _openImage(a),
         onMenu: (pos) => _attachmentMenu(a, pos),
-        dragHandle: _attachmentDragHandle(index, handleVisible, a.name),
+        dragHandle:
+            _attachmentDragHandle(index, handleVisible, a.name,
+                draggable: !wideDrag),
+        wideDrag: wideDrag,
       );
     } else {
-      tile = _fileAttachmentTile(a, cached, index, handleVisible, rowWidth);
+      tile = _fileAttachmentTile(
+          a, cached, index, handleVisible, rowWidth, wideDrag);
+    }
+    if (wideDrag) {
+      tile = Draggable<int>(
+        data: index,
+        feedback: _dragFeedback(a.name),
+        childWhenDragging: Opacity(opacity: 0.4, child: tile),
+        child: tile,
+      );
     }
     final scheme = Theme.of(context).colorScheme;
     return KeyedSubtree(
@@ -989,12 +1003,13 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
           },
           onAcceptWithDetails: (d) => _reorderAttachment(d.data, index),
           builder: (context, candidate, rejected) {
-            if (candidate.isEmpty) {
-              return tile;
-            }
             return DecoratedBox(
               decoration: BoxDecoration(
-                border: Border.all(color: scheme.primary, width: 2),
+                border: Border.all(
+                    color: candidate.isNotEmpty
+                        ? scheme.primary
+                        : Colors.transparent,
+                    width: 2),
                 borderRadius: BorderRadius.circular(TRadius.md),
               ),
               position: DecorationPosition.foreground,
@@ -1007,7 +1022,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   }
 
   Widget _fileAttachmentTile(AttachmentRow a, bool cached, int index,
-      bool handleVisible, double rowWidth) {
+      bool handleVisible, double rowWidth, bool wideDrag) {
     final scheme = Theme.of(context).colorScheme;
     final busy = _busyBlobs.contains(a.blobHash);
     return SizedBox(
@@ -1028,8 +1043,9 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                   behavior: HitTestBehavior.opaque,
                   onSecondaryTapDown: (d) =>
                       _attachmentMenu(a, d.globalPosition),
-                  onLongPressStart: (d) =>
-                      _attachmentMenu(a, d.globalPosition),
+                  onLongPressStart: wideDrag
+                      ? null
+                      : (d) => _attachmentMenu(a, d.globalPosition),
                   child: Row(children: [
                     Icon(_fileIcon(a.name),
                         size: 20, color: scheme.onSurfaceVariant),
@@ -1059,7 +1075,8 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                   ]),
                 ),
               ),
-              _attachmentDragHandle(index, handleVisible, a.name),
+              _attachmentDragHandle(index, handleVisible, a.name,
+                  draggable: !wideDrag),
             ]),
           ),
         ),
@@ -1334,6 +1351,7 @@ class _ImageAttachmentCard extends StatefulWidget {
     required this.onOpen,
     required this.onMenu,
     required this.dragHandle,
+    required this.wideDrag,
   });
 
   final AttachmentRow attachment;
@@ -1341,6 +1359,7 @@ class _ImageAttachmentCard extends StatefulWidget {
   final VoidCallback onOpen;
   final void Function(Offset globalPosition) onMenu;
   final Widget dragHandle;
+  final bool wideDrag;
 
   @override
   State<_ImageAttachmentCard> createState() => _ImageAttachmentCardState();
@@ -1449,7 +1468,9 @@ class _ImageAttachmentCardState extends State<_ImageAttachmentCard> {
               behavior: HitTestBehavior.opaque,
               onTap: widget.onOpen,
               onSecondaryTapUp: (d) => widget.onMenu(d.globalPosition),
-              onLongPressStart: (d) => widget.onMenu(d.globalPosition),
+              onLongPressStart: widget.wideDrag
+                  ? null
+                  : (d) => widget.onMenu(d.globalPosition),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(TRadius.md),
                 child: content,
