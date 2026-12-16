@@ -1303,25 +1303,32 @@ class _HomePageState extends State<HomePage> {
                   appState.bgActive ? Colors.transparent : null,
               appBar: AppBar(
                 actionsPadding: const EdgeInsets.only(right: TSpacing.sm),
+                titleSpacing: _searchActive && wide ? 0 : null,
                 title: _searchActive
-                    ? TextField(
-                        controller: _searchController,
-                        focusNode: _searchFocus,
-                        autofocus: true,
-                        textInputAction: TextInputAction.search,
-                        decoration: InputDecoration(
-                          hintText: '搜索任务、步骤、备注',
-                          border: InputBorder.none,
-                          suffixIcon: Focus(
-                            canRequestFocus: false,
-                            skipTraversal: true,
-                            child: IconButton(
-                                tooltip: '',
-                                onPressed: _exitSearch,
-                                icon: const Icon(Icons.close)),
+                    ? Padding(
+                        padding: EdgeInsets.only(
+                            left: wide ? TLayout.sidebarWidth + 1 : 0),
+                        child: TextField(
+                          controller: _searchController,
+                          focusNode: _searchFocus,
+                          autofocus: true,
+                          textInputAction: TextInputAction.search,
+                          decoration: InputDecoration(
+                            hintText: '搜索任务、步骤、备注',
+                            border: InputBorder.none,
+                            contentPadding:
+                                wide ? EdgeInsets.zero : null,
+                            suffixIcon: Focus(
+                              canRequestFocus: false,
+                              skipTraversal: true,
+                              child: IconButton(
+                                  tooltip: '',
+                                  onPressed: _exitSearch,
+                                  icon: const Icon(Icons.close)),
+                            ),
                           ),
+                          onChanged: (_) => setState(() {}),
                         ),
-                        onChanged: (_) => setState(() {}),
                       )
                     : _view == 'list'
                         ? StreamBuilder<TaskListRow?>(

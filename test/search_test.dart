@@ -9,6 +9,7 @@ import 'package:todo/data/todo_service.dart';
 import 'package:todo/main.dart';
 import 'package:todo/state/app_state.dart';
 import 'package:todo/state/sync_controller.dart';
+import 'package:todo/ui/theme.dart';
 
 TaskRow _task(String id, String title,
         {String? notes, int? completedAt, int createdAt = 0}) =>
@@ -132,6 +133,8 @@ void main() {
 
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.focusNode!.hasFocus, isTrue);
+    expect(tester.getTopLeft(find.text('搜索任务、步骤、备注')).dx,
+        TLayout.sidebarWidth + 1);
     expect(find.text('买牛奶'), findsOneWidget);
     expect(find.text('写周报'), findsOneWidget);
     expect(find.text('牛奶旧券'), findsOneWidget);
@@ -237,5 +240,42 @@ void main() {
     await tester.pump(const Duration(milliseconds: 20));
     await tester.runAsync(() => db.close());
     debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('窄视口搜索框不位移, 仍从左侧起', (tester) async {
+    final db = AppDb(NativeDatabase.memory());
+    final store = DriftSyncStore(db);
+    final controller = SyncController(store: store);
+    final appState = AppState(store);
+    late TodoService service;
+    await tester.runAsync(() async {
+      await controller.init();
+      await appState.init();
+      service = TodoService(
+          db: db,
+          store: store,
+          deviceId: controller.deviceId!,
+          onChanged: controller.markLocalChanged);
+      await service.seedDefaultList();
+    });
+    await tester.pumpWidget(TodoApp(
+        controller: controller, service: service, appState: appState));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+
+    await tester.tap(find.byIcon(Icons.search));
+    await tester.pump();
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+
+    expect(tester.getTopLeft(find.text('搜索任务、步骤、备注')).dx,
+        lessThan(TLayout.sidebarWidth));
+
+    controller.dispose();
+    appState.dispose();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(() => db.close());
   });
 }
