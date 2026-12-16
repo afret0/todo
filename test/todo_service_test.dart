@@ -586,4 +586,54 @@ void main() {
     expect(await service.watchAttachments(next.id).first, isEmpty);
     expect(await service.watchAttachments(id).first, hasLength(1));
   });
+
+  test('时间档按创建时间覆盖各视图排序且平局按 id 确定', () async {
+    await service.seedDefaultList();
+    Future<String> add(String title, int createdAt, {int? dueAt}) async {
+      final id = await service.addTask(
+          listId: TodoService.defaultListId, title: title, dueAt: dueAt);
+      final rec = (await store.record('task', id))!;
+      await store.upsert(SyncRecord(
+          table: 'task',
+          id: id,
+          deleted: false,
+          updatedAt: rec.updatedAt + 1,
+          deviceId: rec.deviceId,
+          payload: {...rec.payload, 'createdAt': createdAt}));
+      return id;
+    }
+
+    final a = await add('a', 1, dueAt: ms(2026, 1, 2));
+    final b = await add('b', 2, dueAt: ms(2026, 1, 1));
+    final c = await add('c', 3, dueAt: ms(2026, 1, 3));
+    await service.moveTask(await taskRow(c), null, await taskRow(a));
+    Future<List<String>> titles(String view, {bool? createdAsc}) async {
+      final rows = await service
+          .watchTasks(view,
+              listId: TodoService.defaultListId, createdAsc: createdAsc)
+          .first;
+      return rows.map((r) => r.title).toList();
+    }
+
+    expect(await titles('list'), ['c', 'a', 'b']);
+    expect(await titles('list', createdAsc: true), ['a', 'b', 'c']);
+    expect(await titles('list', createdAsc: false), ['c', 'b', 'a']);
+    expect(await titles('planned'), ['b', 'a', 'c']);
+    expect(await titles('planned', createdAsc: true), ['a', 'b', 'c']);
+    expect(await titles('planned', createdAsc: false), ['c', 'b', 'a']);
+
+    final recB = (await store.record('task', b))!;
+    await store.upsert(SyncRecord(
+        table: 'task',
+        id: b,
+        deleted: false,
+        updatedAt: recB.updatedAt + 1,
+        deviceId: recB.deviceId,
+        payload: {...recB.payload, 'createdAt': 1}));
+    final tieAsc = [a, b]..sort();
+    expect(await titles('list', createdAsc: true),
+        [...tieAsc.map((id) => id == a ? 'a' : 'b'), 'c']);
+    expect(await titles('list', createdAsc: false),
+        ['c', ...tieAsc.reversed.map((id) => id == a ? 'a' : 'b')]);
+  });
 }

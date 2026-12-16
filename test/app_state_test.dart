@@ -204,4 +204,26 @@ void main() {
     expect(next.view, AppState.openViewDefault);
     expect(next.listId, isNull);
   });
+
+  test('任务排序缺省手动, 三档循环落库重启保留', () async {
+    await app.init();
+    expect(app.taskSort, AppState.taskSortManual);
+    await app.cycleTaskSort();
+    expect(app.taskSort, AppState.taskSortCreatedAsc);
+    expect(store.metas[uiTaskSortSettingKey], AppState.taskSortCreatedAsc);
+    expect((await fresh()).taskSort, AppState.taskSortCreatedAsc);
+    await app.cycleTaskSort();
+    expect(app.taskSort, AppState.taskSortCreatedDesc);
+    expect((await fresh()).taskSort, AppState.taskSortCreatedDesc);
+    await app.cycleTaskSort();
+    expect(app.taskSort, AppState.taskSortManual);
+    expect(store.metas[uiTaskSortSettingKey], AppState.taskSortManual);
+    expect((await fresh()).taskSort, AppState.taskSortManual);
+  });
+
+  test('任务排序非法存量回退手动', () async {
+    store.metas[uiTaskSortSettingKey] = 'bogus';
+    await app.init();
+    expect(app.taskSort, AppState.taskSortManual);
+  });
 }

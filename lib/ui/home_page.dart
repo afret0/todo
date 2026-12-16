@@ -1070,14 +1070,20 @@ class _HomePageState extends State<HomePage> {
 
   Widget _taskPane() {
     final searching = _searchActive;
-    final reorderable =
-        !searching && (_view == 'list' || _view == 'myDay');
+    final sort = widget.appState.taskSort;
+    final reorderable = !searching &&
+        sort == AppState.taskSortManual &&
+        (_view == 'list' || _view == 'myDay');
     final mobile = defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS;
     return StreamBuilder<List<TaskRow>>(
       stream: searching
           ? service.watchTasks('all')
-          : service.watchTasks(_view, listId: _listId),
+          : service.watchTasks(_view,
+              listId: _listId,
+              createdAsc: sort == AppState.taskSortManual
+                  ? null
+                  : sort == AppState.taskSortCreatedAsc),
       builder: (context, snap) {
         final tasks = snap.data ?? const [];
         final visible = searching
@@ -1324,6 +1330,20 @@ class _HomePageState extends State<HomePage> {
                                 Text(snap.data?.title ?? '清单'))
                         : Text(smartLabel),
                 actions: [
+                  if (!_searchActive)
+                    Semantics(
+                      button: true,
+                      label: '排序',
+                      child: IconButton(
+                          tooltip: '',
+                          onPressed: widget.appState.cycleTaskSort,
+                          icon: Icon(switch (widget.appState.taskSort) {
+                            AppState.taskSortCreatedAsc => Icons.arrow_upward,
+                            AppState.taskSortCreatedDesc =>
+                              Icons.arrow_downward,
+                            _ => Icons.sort,
+                          })),
+                    ),
                   if (!_searchActive)
                     Semantics(
                       button: true,

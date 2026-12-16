@@ -131,7 +131,8 @@ class TodoService {
         ..orderBy([(t) => OrderingTerm.asc(t.sortKey)]))
       .watch();
 
-  Stream<List<TaskRow>> watchTasks(String view, {String? listId}) {
+  Stream<List<TaskRow>> watchTasks(String view,
+      {String? listId, bool? createdAsc}) {
     final q = db.select(db.task)..where((t) => t.deleted.equals(false));
     switch (view) {
       case 'list':
@@ -143,7 +144,14 @@ class TodoService {
       case 'planned':
         q.where((t) => t.dueAt.isNotNull() | t.remindAt.isNotNull());
     }
-    if (view == 'list' || view == 'myDay') {
+    if (createdAsc != null) {
+      q.orderBy([
+        (t) => createdAsc
+            ? OrderingTerm.asc(t.createdAt)
+            : OrderingTerm.desc(t.createdAt),
+        (t) => createdAsc ? OrderingTerm.asc(t.id) : OrderingTerm.desc(t.id),
+      ]);
+    } else if (view == 'list' || view == 'myDay') {
       q.orderBy([
         (t) => OrderingTerm.asc(t.sortKey),
         (t) => OrderingTerm.asc(t.createdAt),

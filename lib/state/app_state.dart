@@ -9,6 +9,7 @@ import '../sync/store.dart';
 const uiDarkSettingKey = 'uiDark';
 const uiViewSettingKey = 'uiView';
 const uiListIdSettingKey = 'uiListId';
+const uiTaskSortSettingKey = 'uiTaskSort';
 
 class AppState extends ChangeNotifier {
   AppState(this.store);
@@ -23,8 +24,13 @@ class AppState extends ChangeNotifier {
   static const openViewDefault = 'myDay';
   static const knownOpenViews = {'myDay', 'important', 'planned', 'all', 'list'};
 
+  static const taskSortManual = 'manual';
+  static const taskSortCreatedAsc = 'createdAsc';
+  static const taskSortCreatedDesc = 'createdDesc';
+
   String view = openViewDefault;
   String? listId;
+  String taskSort = taskSortManual;
 
   bool dark = true;
   String themeId = shellBgRandom;
@@ -76,6 +82,13 @@ class AppState extends ChangeNotifier {
             'skip, 打开位置存量非法回退默认, view: $savedView, listId: ${savedListId ?? '(无)'}, fallback: $openViewDefault');
       }
     }
+    final savedTaskSort = await store.meta(uiTaskSortSettingKey);
+    if (savedTaskSort == taskSortCreatedAsc ||
+        savedTaskSort == taskSortCreatedDesc) {
+      taskSort = savedTaskSort!;
+    } else if (savedTaskSort != null && savedTaskSort != taskSortManual) {
+      logInfo('skip, 任务排序存量非法回退手动, raw: $savedTaskSort');
+    }
     if (themeId == shellBgRandom) {
       logInfo('hit, 启动重随随机背景, savedTheme: ${savedTheme ?? '(未设置)'}');
       await randomize();
@@ -125,6 +138,18 @@ class AppState extends ChangeNotifier {
     listId = null;
     await store.setMeta(uiViewSettingKey, '');
     await store.setMeta(uiListIdSettingKey, '');
+    notifyListeners();
+  }
+
+  Future<void> cycleTaskSort() async {
+    final next = switch (taskSort) {
+      taskSortManual => taskSortCreatedAsc,
+      taskSortCreatedAsc => taskSortCreatedDesc,
+      _ => taskSortManual,
+    };
+    logInfo('done, 任务排序已切换, $taskSort -> $next');
+    taskSort = next;
+    await store.setMeta(uiTaskSortSettingKey, next);
     notifyListeners();
   }
 

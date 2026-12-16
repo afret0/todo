@@ -46,7 +46,7 @@ void main() {
     expect(
         find.descendant(
             of: find.byType(AppBar), matching: find.byType(IconButton)),
-        findsOneWidget);
+        findsNWidgets(2));
     expect(
         find.descendant(
             of: find.byType(AppBar), matching: find.byIcon(Icons.search)),
@@ -653,5 +653,97 @@ void main() {
     await tester.pump(const Duration(milliseconds: 20));
     await tester.runAsync(() => db.close());
     debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('顶栏排序三档循环: 时间档禁拖动且已完成分组同序', (tester) async {
+    final db = AppDb(NativeDatabase.memory());
+    final store = DriftSyncStore(db);
+    final controller = SyncController(store: store);
+    final appState = AppState(store);
+    late TodoService service;
+    Future<void> setCreated(String id, int createdAt) async {
+      final rec = (await store.record('task', id))!;
+      await store.upsert(SyncRecord(
+          table: 'task',
+          id: id,
+          deleted: false,
+          updatedAt: rec.updatedAt + 1,
+          deviceId: rec.deviceId,
+          payload: {...rec.payload, 'createdAt': createdAt}));
+    }
+
+    await tester.runAsync(() async {
+      await controller.init();
+      await appState.init();
+      service = TodoService(
+          db: db,
+          store: store,
+          deviceId: controller.deviceId!,
+          onChanged: controller.markLocalChanged);
+      await service.seedDefaultList();
+      await appState.setOpenLocation('list', TodoService.defaultListId);
+      var i = 0;
+      for (final title in ['甲', '乙', '丙', '丁']) {
+        final id = await service.addTask(
+            listId: TodoService.defaultListId, title: title);
+        i++;
+        await setCreated(id, i);
+        if (title == '甲' || title == '乙') {
+          await service.toggleComplete(
+              await (db.select(db.task)..where((t) => t.id.equals(id)))
+                  .getSingle());
+        }
+      }
+    });
+    await tester.pumpWidget(TodoApp(
+        controller: controller, service: service, appState: appState));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+
+    Future<void> settle() async {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+    }
+
+    expect(find.byIcon(Icons.sort), findsOneWidget);
+    expect(find.byType(ReorderableListView), findsOneWidget);
+
+    await tester.tap(find.text('已完成 (2)'));
+    await tester.pump();
+    double dy(String title) => tester.getTopLeft(find.text(title)).dy;
+    expect(dy('丙'), lessThan(dy('丁')));
+    expect(dy('甲'), lessThan(dy('乙')));
+
+    await tester.tap(find.byIcon(Icons.sort));
+    await settle();
+    expect(find.byIcon(Icons.arrow_upward), findsNWidgets(2));
+    expect(find.byType(ReorderableListView), findsNothing);
+    expect(dy('丙'), lessThan(dy('丁')));
+    expect(dy('甲'), lessThan(dy('乙')));
+
+    await tester.tap(find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byIcon(Icons.arrow_upward)));
+    await settle();
+    expect(find.byIcon(Icons.arrow_downward), findsOneWidget);
+    expect(dy('丁'), lessThan(dy('丙')));
+    expect(dy('乙'), lessThan(dy('甲')));
+
+    await tester.tap(find.byIcon(Icons.arrow_downward));
+    await settle();
+    expect(find.byIcon(Icons.sort), findsOneWidget);
+    expect(find.byType(ReorderableListView), findsOneWidget);
+    expect(dy('丙'), lessThan(dy('丁')));
+    expect(dy('甲'), lessThan(dy('乙')));
+
+    controller.dispose();
+    appState.dispose();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(() => db.close());
   });
 }
