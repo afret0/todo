@@ -16,6 +16,7 @@ import 'package:todo/state/sync_config.dart';
 import 'package:todo/state/sync_controller.dart';
 import 'package:todo/sync/layout.dart';
 import 'package:todo/sync/record.dart';
+import 'package:todo/ui/format.dart';
 import 'package:todo/ui/task_detail_page.dart';
 import 'package:todo/ui/theme.dart';
 
@@ -502,11 +503,22 @@ void main() {
       await teardown(tester);
     });
 
-    testWidgets('相册添加图片插到第二位, 多图保持选择顺序', (tester) async {
+    testWidgets('相册添加图片插到图片中第二位, 多图保持选择顺序', (tester) async {
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       await initHarness(tester);
       await tester.runAsync(() async {
         await service.addAttachment(
             taskId: taskId, name: 'f1.txt', bytes: bytes);
+        await service.addAttachment(
+            taskId: taskId,
+            name: 'a1.png',
+            bytes: Uint8List.fromList([...pngBytes, 3]));
+        await service.addAttachment(
+            taskId: taskId,
+            name: 'a2.png',
+            bytes: Uint8List.fromList([...pngBytes, 4]));
         await service.addAttachment(
             taskId: taskId, name: 'f2.txt', bytes: bytes);
       });
@@ -528,7 +540,112 @@ void main() {
             .map((a) => a.name)
             .toList();
       });
-      expect(order, ['f1.txt', 'p1.png', 'p2.png', 'f2.txt']);
+      expect(order,
+          ['f1.txt', 'a1.png', 'p1.png', 'p2.png', 'a2.png', 'f2.txt']);
+
+      await teardown(tester);
+    });
+
+    testWidgets('图片组在添加步骤上方, 文件留在下方附件区', (tester) async {
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await initHarness(tester);
+      await tester.runAsync(() async {
+        await service.addAttachment(
+            taskId: taskId, name: 'p.png', bytes: pngBytes);
+        await service.addAttachment(
+            taskId: taskId, name: 'f.txt', bytes: bytes);
+      });
+      pumpPage(tester);
+      await settle(tester);
+      await settle(tester);
+
+      expect(
+          tester.getBottomLeft(find.byType(Image)).dy,
+          lessThan(tester
+              .getTopLeft(find.widgetWithText(TextField, '添加步骤'))
+              .dy));
+
+      await tester.ensureVisible(find.text('f.txt'));
+      await tester.pump();
+      expect(
+          tester.getTopLeft(find.text('f.txt')).dy,
+          greaterThan(tester.getTopLeft(find.text('清单 · 任务')).dy));
+      expect(tester.getTopLeft(find.text('f.txt')).dy,
+          lessThan(tester.getTopLeft(find.text('添加附件')).dy));
+
+      await teardown(tester);
+    });
+
+    testWidgets('图片拖到文件行不跨组排序', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await initHarness(tester);
+      late String imgId;
+      await tester.runAsync(() async {
+        imgId = await service.addAttachment(
+            taskId: taskId, name: 'p.png', bytes: pngBytes);
+        await service.addAttachment(
+            taskId: taskId, name: 'f.txt', bytes: bytes);
+      });
+      pumpPage(tester);
+      await settle(tester);
+      await settle(tester);
+
+      final imgKey = ValueKey('attachment-$imgId');
+      final handle = find.descendant(
+          of: find.byKey(imgKey), matching: find.byIcon(Icons.drag_handle));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.byKey(imgKey)));
+      await tester.pump();
+
+      final drag = await tester.startGesture(tester.getCenter(handle));
+      await drag.moveTo(tester.getCenter(find.text('f.txt')));
+      await tester.pump();
+      await drag.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      late List<String> order;
+      await tester.runAsync(() async {
+        order = (await service.watchAttachments(taskId).first)
+            .map((a) => a.name)
+            .toList();
+      });
+      expect(order, ['p.png', 'f.txt']);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 20));
+      await teardown(tester);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('页底显示创建日期在删除任务下方', (tester) async {
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await initHarness(tester);
+      pumpPage(tester);
+      await settle(tester);
+
+      late int createdAt;
+      await tester.runAsync(() async {
+        createdAt = (await (db.select(db.task)
+                  ..where((t) => t.id.equals(taskId)))
+                .getSingle())
+            .createdAt;
+      });
+      final created = find.text('创建于 ${fmtDay(createdAt)}');
+      await tester.ensureVisible(created);
+      await tester.pump();
+      expect(created, findsOneWidget);
+      expect(tester.getTopLeft(created).dy,
+          greaterThan(tester.getTopLeft(find.text('删除任务')).dy));
 
       await teardown(tester);
     });
@@ -598,15 +715,15 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
       await initHarness(tester);
-      late String i3;
+      late String i2;
       await tester.runAsync(() async {
         await service.addAttachment(
             taskId: taskId, name: 'p1.png', bytes: pngBytes);
-        await service.addAttachment(
+        i2 = await service.addAttachment(
             taskId: taskId,
             name: 'p2.png',
             bytes: Uint8List.fromList([...pngBytes, 1]));
-        i3 = await service.addAttachment(
+        await service.addAttachment(
             taskId: taskId,
             name: 'p3.png',
             bytes: Uint8List.fromList([...pngBytes, 2]));
@@ -616,21 +733,19 @@ void main() {
       await settle(tester);
       expect(find.byType(Image), findsNWidgets(3));
 
-      final k3 = ValueKey('attachment-$i3');
-      await tester.ensureVisible(find.byKey(k3));
-      await tester.pump();
+      final k2 = ValueKey('attachment-$i2');
       final handle = find.descendant(
-          of: find.byKey(k3), matching: find.byIcon(Icons.drag_handle));
+          of: find.byKey(k2), matching: find.byIcon(Icons.drag_handle));
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
       addTearDown(mouse.removePointer);
-      await mouse.moveTo(tester.getCenter(find.byKey(k3)));
+      await mouse.moveTo(tester.getCenter(find.byKey(k2)));
       await tester.pump();
 
       final handleCenter = tester.getCenter(handle);
-      final rowHeight = tester.getRect(find.byKey(k3)).height;
+      final rowHeight = tester.getRect(find.byKey(k2)).height;
       final drag = await tester.startGesture(handleCenter);
-      await drag.moveTo(handleCenter - Offset(0, rowHeight * 0.75));
+      await drag.moveTo(handleCenter + Offset(0, rowHeight));
       await tester.pump();
       await drag.up();
       await tester.pump();
