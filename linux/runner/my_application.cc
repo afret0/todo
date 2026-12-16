@@ -84,7 +84,7 @@ static void preview_method_call_cb(FlMethodChannel* channel,
 
 static void window_is_active_cb(FlMethodChannel* channel, GtkWindow* window,
                                 GParamSpec*) {
-  if (gtk_window_get_is_active(window)) {
+  if (gtk_window_is_active(window)) {
     fl_method_channel_invoke_method(channel, "active", nullptr, nullptr,
                                     nullptr, nullptr);
   }
