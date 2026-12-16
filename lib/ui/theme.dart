@@ -19,6 +19,7 @@ class TLayout {
   static const double sidebarWidth = 264;
   static const double wideBreakpoint = 900;
   static const double rowMinHeight = 56;
+  static const double taskThumbSize = 40;
   static const double formWidth = 480;
 }
 

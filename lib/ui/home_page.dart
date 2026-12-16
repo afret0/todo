@@ -17,6 +17,8 @@ import '../state/sync_controller.dart';
 import '../update/update_flow.dart';
 import 'brand_mark.dart';
 import 'format.dart';
+import 'image_gallery_page.dart';
+import 'image_preview_controller.dart';
 import 'settings_page.dart';
 import 'shell_background.dart';
 import 'task_detail_page.dart';
@@ -29,13 +31,15 @@ class HomePage extends StatefulWidget {
       required this.service,
       required this.appState,
       this.readClipboardImage,
-      this.pickImages});
+      this.pickImages,
+      this.openImagePreview});
 
   final SyncController controller;
   final TodoService service;
   final AppState appState;
   final ReadClipboardImageFn? readClipboardImage;
   final PickAttachmentsFn? pickImages;
+  final VoidCallback? openImagePreview;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -53,6 +57,11 @@ class _HomePageState extends State<HomePage> {
   late String? _listId;
   bool _listMissingCheckPending = false;
   StreamSubscription<List<TaskListRow>>? _listsSub;
+  StreamSubscription<Map<String, List<AttachmentRow>>>? _taskImagesSub;
+  StreamSubscription<Set<String>>? _cachedHashesSub;
+  Map<String, List<AttachmentRow>> _taskImages = const {};
+  Set<String> _cachedHashes = const {};
+  final Set<String> _thumbTried = {};
   bool _showCompleted = false;
   final _addController = TextEditingController();
   final _addFocus = FocusNode();
@@ -78,6 +87,16 @@ class _HomePageState extends State<HomePage> {
     _addFocus.addListener(_onAddFocusChanged);
     ShareImages.install(_onSharedImages);
     _listsSub = service.watchLists().listen(_onListsChanged);
+    _taskImagesSub = service.watchTaskImages().listen((m) {
+      if (mounted) {
+        setState(() => _taskImages = m);
+      }
+    });
+    _cachedHashesSub = service.watchCachedBlobHashes().listen((s) {
+      if (mounted) {
+        setState(() => _cachedHashes = s);
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         checkUpdateSilently(widget.controller.store, context);
@@ -96,6 +115,8 @@ class _HomePageState extends State<HomePage> {
     widget.controller.removeListener(_syncListener);
     _addFocus.removeListener(_onAddFocusChanged);
     _listsSub?.cancel();
+    _taskImagesSub?.cancel();
+    _cachedHashesSub?.cancel();
     _addController.dispose();
     _addFocus.dispose();
     super.dispose();
@@ -829,6 +850,7 @@ class _HomePageState extends State<HomePage> {
   Widget _taskCard(TaskRow t, {int? reorderIndex, bool delayedDrag = false}) {
     final scheme = Theme.of(context).colorScheme;
     final completed = t.completedAt != null;
+    final images = _taskImages[t.id] ?? const <AttachmentRow>[];
     final card = Card(
       key: ValueKey('task-${t.id}'),
       color: widget.appState.cardOpaque
@@ -885,6 +907,17 @@ class _HomePageState extends State<HomePage> {
                       ),
                   ]),
             ),
+            if (images.isNotEmpty)
+              _TaskThumb(
+                key: ValueKey('task-thumb-${t.id}'),
+                attachment: images.first,
+                count: images.length,
+                canLoad: _cachedHashes.contains(images.first.blobHash) ||
+                    widget.controller.configured,
+                loadBytes: () =>
+                    widget.controller.ensureBlob(images.first.blobHash),
+                onTap: () => _openTaskImages(t),
+              ),
             IconButton(
               tooltip: '',
               visualDensity: VisualDensity.compact,
@@ -916,6 +949,80 @@ class _HomePageState extends State<HomePage> {
     return card;
   }
 
+  bool get _useNativeImagePreview =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.linux);
+
+  void _prefetchTaskThumbs(List<TaskRow> tasks) {
+    if (!widget.controller.configured) {
+      return;
+    }
+    for (final t in tasks) {
+      final images = _taskImages[t.id];
+      if (images == null || images.isEmpty) {
+        continue;
+      }
+      final hash = images.first.blobHash;
+      if (_cachedHashes.contains(hash) || !_thumbTried.add(hash)) {
+        continue;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) {
+          return;
+        }
+        try {
+          await widget.controller.ensureBlob(hash);
+        } catch (err) {
+          logError('fail, 任务卡缩略图下载失败, task: ${t.id}, hash: $hash, err: $err');
+        }
+      });
+    }
+  }
+
+  Future<void> _openTaskImages(TaskRow t) async {
+    final images = _taskImages[t.id] ?? const <AttachmentRow>[];
+    if (images.isEmpty) {
+      return;
+    }
+    final Uint8List bytes;
+    try {
+      bytes = await widget.controller.ensureBlob(images.first.blobHash);
+    } catch (err) {
+      logError('fail, 打开任务图片失败, task: ${t.id}, err: $err');
+      _snack(widget.controller.configured
+          ? '附件下载失败'
+          : '未配置同步，无法下载该附件');
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    if (widget.openImagePreview != null) {
+      widget.openImagePreview!();
+      return;
+    }
+    if (kIsWeb || _useNativeImagePreview) {
+      try {
+        await imagePreview.open(images, 0, bytes,
+            MediaQuery.of(context).size,
+            loadBytes: (row) => widget.controller.ensureBlob(row.blobHash));
+      } catch (err) {
+        logError('fail, 打开图片预览窗失败, task: ${t.id}, err: $err');
+        _snack('打开图片失败');
+      }
+      return;
+    }
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => ImageGalleryPage(
+        images: images,
+        initialIndex: 0,
+        loadBytes: (row) => widget.controller.ensureBlob(row.blobHash),
+      ),
+    ));
+  }
+
   Widget _taskPane() {
     final reorderable = _view == 'list' || _view == 'myDay';
     final mobile = defaultTargetPlatform == TargetPlatform.android ||
@@ -927,6 +1034,8 @@ class _HomePageState extends State<HomePage> {
         final active = tasks.where((t) => t.completedAt == null).toList();
         final completed =
             tasks.where((t) => t.completedAt != null).toList();
+        _prefetchTaskThumbs(
+            [...active, if (_showCompleted) ...completed]);
         final scheme = Theme.of(context).colorScheme;
         return ColoredBox(
           color: widget.appState.paneOpaque(tasks.isNotEmpty)
@@ -1145,6 +1254,126 @@ class _HomePageState extends State<HomePage> {
                 : scaffold;
           });
         },
+      ),
+    );
+  }
+}
+
+class _TaskThumb extends StatefulWidget {
+  const _TaskThumb(
+      {super.key,
+      required this.attachment,
+      required this.count,
+      required this.canLoad,
+      required this.loadBytes,
+      required this.onTap});
+
+  final AttachmentRow attachment;
+  final int count;
+  final bool canLoad;
+  final Future<Uint8List> Function() loadBytes;
+  final VoidCallback onTap;
+
+  @override
+  State<_TaskThumb> createState() => _TaskThumbState();
+}
+
+class _TaskThumbState extends State<_TaskThumb> {
+  Future<Uint8List>? _bytes;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.canLoad) {
+      _bytes = widget.loadBytes();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _TaskThumb old) {
+    super.didUpdateWidget(old);
+    if (old.attachment.blobHash != widget.attachment.blobHash) {
+      _bytes = widget.canLoad ? widget.loadBytes() : null;
+    } else if (_bytes == null && widget.canLoad) {
+      _bytes = widget.loadBytes();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    const size = TLayout.taskThumbSize;
+    final fallback =
+        Icon(Icons.broken_image_outlined, size: 18, color: scheme.onSurfaceVariant);
+    final future = _bytes;
+    Widget content;
+    if (future == null) {
+      content = Icon(Icons.cloud_download_outlined,
+          size: 18, color: scheme.onSurfaceVariant);
+    } else {
+      content = FutureBuilder<Uint8List>(
+        future: future,
+        builder: (context, snap) {
+          if (snap.connectionState != ConnectionState.done) {
+            return const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2));
+          }
+          final bytes = snap.data;
+          if (snap.hasError || bytes == null || bytes.isEmpty) {
+            return fallback;
+          }
+          return Image.memory(bytes,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              cacheWidth:
+                  (size * MediaQuery.devicePixelRatioOf(context)).round(),
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => fallback);
+        },
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: TSpacing.sm),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(TRadius.sm),
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: Stack(fit: StackFit.expand, children: [
+                ColoredBox(
+                  color: scheme.surfaceContainerHigh,
+                  child: Center(child: content),
+                ),
+                if (widget.count > 1)
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: TSpacing.xs),
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerHigh,
+                        borderRadius: const BorderRadius.only(
+                            topLeft: Radius.circular(TRadius.sm)),
+                      ),
+                      child: Text('${widget.count}',
+                          style: TextStyle(
+                              fontSize: 10,
+                              color: scheme.onSurfaceVariant)),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+        ),
       ),
     );
   }

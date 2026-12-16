@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/app_log.dart';
+import '../core/image_names.dart';
 import '../sync/record.dart';
 import 'db.dart';
 import 'drift_store.dart';
@@ -178,6 +179,24 @@ class TodoService {
               (a) => OrderingTerm.asc(a.createdAt),
             ]))
           .watch();
+
+  Stream<Map<String, List<AttachmentRow>>> watchTaskImages() =>
+      (db.select(db.attachment)
+            ..where((a) => a.deleted.equals(false))
+            ..orderBy([
+              (a) => OrderingTerm.asc(a.sortKey),
+              (a) => OrderingTerm.asc(a.createdAt),
+            ]))
+          .watch()
+          .map((rows) {
+        final byTask = <String, List<AttachmentRow>>{};
+        for (final r in rows) {
+          if (isImageName(r.name)) {
+            byTask.putIfAbsent(r.taskId, () => []).add(r);
+          }
+        }
+        return byTask;
+      });
 
   Stream<Set<String>> watchCachedBlobHashes() => db
       .customSelect('SELECT hash FROM blob_cache',

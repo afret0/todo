@@ -11,6 +11,7 @@ import '../core/app_log.dart';
 import '../core/clipboard_image.dart';
 import '../core/file_actions.dart';
 import '../core/image_copy.dart';
+import '../core/image_names.dart';
 import '../core/image_paste.dart';
 import '../core/quick_save.dart';
 import '../core/swipe_back.dart';
@@ -21,18 +22,6 @@ import 'format.dart';
 import 'image_gallery_page.dart';
 import 'image_preview_controller.dart';
 import 'theme.dart';
-
-const Set<String> _imageExtensions = {
-  'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'
-};
-
-bool _isImageName(String name) {
-  final dot = name.lastIndexOf('.');
-  if (dot < 0 || dot == name.length - 1) {
-    return false;
-  }
-  return _imageExtensions.contains(name.substring(dot + 1).toLowerCase());
-}
 
 bool get _useNativeImagePreview =>
     !kIsWeb &&
@@ -669,7 +658,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
 
   Future<void> _quickSaveAllImages() async {
     final images =
-        _attachments.where((x) => _isImageName(x.name)).toList();
+        _attachments.where((x) => isImageName(x.name)).toList();
     final savedDir = await widget.controller.store.meta('saveDir');
     var ok = 0;
     final failNames = <String>[];
@@ -713,7 +702,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       return;
     }
     final images =
-        _attachments.where((x) => _isImageName(x.name)).toList();
+        _attachments.where((x) => isImageName(x.name)).toList();
     final index = images.indexWhere((x) => x.id == a.id);
     if (index < 0) {
       logInfo('skip, 图片不在当前附件列表退回单图画廊, attachment: ${a.id}');
@@ -769,16 +758,16 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   }
 
   Future<void> _attachmentMenu(AttachmentRow a, Offset pos) async {
-    final isImage = _isImageName(a.name);
+    final isImage = isImageName(a.name);
     final action = await showMenu<String>(
       context: context,
       position: RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy),
       items: [
         if (isImage) ...[
-          const PopupMenuItem(value: 'quickSave', child: Text('保存')),
-          if (_attachments.where((x) => _isImageName(x.name)).length > 1)
-            const PopupMenuItem(value: 'quickSaveAll', child: Text('保存全部图片')),
           const PopupMenuItem(value: 'copy', child: Text('复制')),
+          const PopupMenuItem(value: 'quickSave', child: Text('保存')),
+          if (_attachments.where((x) => isImageName(x.name)).length > 1)
+            const PopupMenuItem(value: 'quickSaveAll', child: Text('保存全部图片')),
         ] else
           const PopupMenuItem(value: 'open', child: Text('打开')),
         const PopupMenuItem(value: 'save', child: Text('另存为')),
@@ -826,7 +815,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       return;
     }
     for (final a in atts) {
-      if (!_isImageName(a.name) ||
+      if (!isImageName(a.name) ||
           cached.contains(a.blobHash) ||
           _busyBlobs.contains(a.blobHash) ||
           !_autoFetchTried.add(a.blobHash)) {
@@ -906,7 +895,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
         defaultTargetPlatform == TargetPlatform.iOS;
     final handleVisible = mobile || _hoverAttachmentId == a.id;
     final Widget tile;
-    if (_isImageName(a.name) && cached) {
+    if (isImageName(a.name) && cached) {
       tile = _ImageAttachmentCard(
         attachment: a,
         loadBytes: () => widget.controller.ensureBlob(a.blobHash),

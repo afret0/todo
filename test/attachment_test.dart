@@ -434,11 +434,14 @@ void main() {
       await tester.longPress(find.byType(Image).first);
       await tester.pumpAndSettle();
       expect(
+          tester.getTopLeft(find.text('复制')).dy,
+          lessThan(tester.getTopLeft(find.text('保存')).dy));
+      expect(
           tester.getTopLeft(find.text('保存')).dy,
           lessThan(tester.getTopLeft(find.text('保存全部图片')).dy));
       expect(
           tester.getTopLeft(find.text('保存全部图片')).dy,
-          lessThan(tester.getTopLeft(find.text('复制')).dy));
+          lessThan(tester.getTopLeft(find.text('另存为')).dy));
       expect(find.text('另存为'), findsOneWidget);
 
       await tester.tap(find.text('保存全部图片'));
