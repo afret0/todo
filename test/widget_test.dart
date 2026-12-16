@@ -46,7 +46,11 @@ void main() {
     expect(
         find.descendant(
             of: find.byType(AppBar), matching: find.byType(IconButton)),
-        findsNothing);
+        findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byType(AppBar), matching: find.byIcon(Icons.search)),
+        findsOneWidget);
     final height = tester.getSize(find.byType(TodoApp)).height;
     final syncRect =
         tester.getRect(find.widgetWithIcon(IconButton, Icons.sync));

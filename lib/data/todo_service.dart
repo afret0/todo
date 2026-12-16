@@ -171,6 +171,31 @@ class TodoService {
         ..orderBy([(s) => OrderingTerm.asc(s.sortKey)]))
       .watch();
 
+  Stream<List<StepRow>> watchAllSteps() => (db.select(db.step)
+        ..where((s) => s.deleted.equals(false))
+        ..orderBy([(s) => OrderingTerm.asc(s.sortKey)]))
+      .watch();
+
+  static List<TaskRow> searchTasks(
+      List<TaskRow> tasks, List<StepRow> steps, String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) {
+      return tasks;
+    }
+    final stepTaskIds = <String>{};
+    for (final s in steps) {
+      if (s.title.toLowerCase().contains(q)) {
+        stepTaskIds.add(s.taskId);
+      }
+    }
+    return tasks
+        .where((t) =>
+            t.title.toLowerCase().contains(q) ||
+            (t.notes?.toLowerCase().contains(q) ?? false) ||
+            stepTaskIds.contains(t.id))
+        .toList();
+  }
+
   Stream<List<AttachmentRow>> watchAttachments(String taskId) =>
       (db.select(db.attachment)
             ..where((a) => a.taskId.equals(taskId) & a.deleted.equals(false))

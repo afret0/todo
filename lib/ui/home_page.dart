@@ -65,6 +65,13 @@ class _HomePageState extends State<HomePage> {
   bool _showCompleted = false;
   final _addController = TextEditingController();
   final _addFocus = FocusNode();
+  final _searchController = TextEditingController();
+  final _searchFocus = FocusNode();
+  final _homeFocus = FocusNode();
+  bool _searchActive = false;
+  StreamSubscription<List<StepRow>>? _stepsSub;
+  List<StepRow> _allSteps = const [];
+  Map<String, String> _listTitles = const {};
   final List<PickedAttachment> _stagedImages = [];
   String? _stagedView;
   String? _stagedListId;
@@ -97,6 +104,11 @@ class _HomePageState extends State<HomePage> {
         setState(() => _cachedHashes = s);
       }
     });
+    _stepsSub = service.watchAllSteps().listen((rows) {
+      if (mounted) {
+        setState(() => _allSteps = rows);
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         checkUpdateSilently(widget.controller.store, context);
@@ -117,12 +129,20 @@ class _HomePageState extends State<HomePage> {
     _listsSub?.cancel();
     _taskImagesSub?.cancel();
     _cachedHashesSub?.cancel();
+    _stepsSub?.cancel();
     _addController.dispose();
     _addFocus.dispose();
+    _searchController.dispose();
+    _searchFocus.dispose();
+    _homeFocus.dispose();
     super.dispose();
   }
 
   Future<void> _onListsChanged(List<TaskListRow> lists) async {
+    final titles = {for (final l in lists) l.id: l.title};
+    if (mounted && !mapEquals(titles, _listTitles)) {
+      setState(() => _listTitles = titles);
+    }
     if (_listMissingCheckPending ||
         _view != 'list' ||
         lists.any((l) => l.id == _listId)) {
@@ -168,6 +188,26 @@ class _HomePageState extends State<HomePage> {
     }
     ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(msg), duration: const Duration(seconds: 2)));
+  }
+
+  void _enterSearch() {
+    if (!_searchActive) {
+      logInfo('done, 进入全局搜索, from: $_view:${_listId ?? '-'}');
+      setState(() => _searchActive = true);
+    }
+    _searchFocus.requestFocus();
+  }
+
+  void _exitSearch() {
+    if (!_searchActive) {
+      return;
+    }
+    logInfo('done, 退出全局搜索, query: ${_searchController.text}');
+    setState(() {
+      _searchActive = false;
+      _searchController.clear();
+    });
+    _homeFocus.requestFocus();
   }
 
   void _openSettings() {
@@ -847,10 +887,17 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _taskCard(TaskRow t, {int? reorderIndex, bool delayedDrag = false}) {
+  Widget _taskCard(TaskRow t,
+      {int? reorderIndex, bool delayedDrag = false, String? listLabel}) {
     final scheme = Theme.of(context).colorScheme;
     final completed = t.completedAt != null;
     final images = _taskImages[t.id] ?? const <AttachmentRow>[];
+    final showChips = !completed &&
+        (t.dueAt != null ||
+            t.remindAt != null ||
+            t.repeatRule != null ||
+            t.myDayOn == service.todayMs ||
+            listLabel != null);
     final card = Card(
       key: ValueKey('task-${t.id}'),
       color: widget.appState.cardOpaque
@@ -883,17 +930,15 @@ class _HomePageState extends State<HomePage> {
                                 decoration: TextDecoration.lineThrough,
                                 color: scheme.onSurfaceVariant)
                             : null),
-                    if (!completed &&
-                        (t.dueAt != null ||
-                            t.remindAt != null ||
-                            t.repeatRule != null ||
-                            t.myDayOn == service.todayMs))
+                    if (showChips)
                       Padding(
                         padding: const EdgeInsets.only(top: TSpacing.xs),
                         child: Wrap(
                             spacing: TSpacing.sm,
                             runSpacing: TSpacing.xs,
                             children: [
+                              if (listLabel != null)
+                                _chip(Icons.format_list_bulleted, listLabel),
                               if (t.dueAt != null)
                                 _chip(Icons.event_outlined, fmtDay(t.dueAt!)),
                               if (t.remindAt != null)
@@ -1024,16 +1069,27 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _taskPane() {
-    final reorderable = _view == 'list' || _view == 'myDay';
+    final searching = _searchActive;
+    final reorderable =
+        !searching && (_view == 'list' || _view == 'myDay');
     final mobile = defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS;
     return StreamBuilder<List<TaskRow>>(
-      stream: service.watchTasks(_view, listId: _listId),
+      stream: searching
+          ? service.watchTasks('all')
+          : service.watchTasks(_view, listId: _listId),
       builder: (context, snap) {
         final tasks = snap.data ?? const [];
-        final active = tasks.where((t) => t.completedAt == null).toList();
-        final completed =
-            tasks.where((t) => t.completedAt != null).toList();
+        final visible = searching
+            ? TodoService.searchTasks(
+                tasks, _allSteps, _searchController.text)
+            : tasks;
+        final active = searching
+            ? visible
+            : visible.where((t) => t.completedAt == null).toList();
+        final completed = searching
+            ? const <TaskRow>[]
+            : visible.where((t) => t.completedAt != null).toList();
         _prefetchTaskThumbs(
             [...active, if (_showCompleted) ...completed]);
         final scheme = Theme.of(context).colorScheme;
@@ -1042,7 +1098,8 @@ class _HomePageState extends State<HomePage> {
               ? scheme.surface
               : Colors.transparent,
           child: Column(children: [
-          Padding(
+          if (!searching)
+            Padding(
             padding: const EdgeInsets.fromLTRB(
                 TSpacing.lg, TSpacing.lg, TSpacing.lg, TSpacing.sm),
             child: Column(
@@ -1120,14 +1177,20 @@ class _HomePageState extends State<HomePage> {
                     padding: const EdgeInsets.all(TSpacing.xxl),
                     child: Center(
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(Icons.check_circle_outline,
+                        Icon(
+                            searching
+                                ? Icons.search_off
+                                : Icons.check_circle_outline,
                             size: 40, color: scheme.onSurfaceVariant),
                         const SizedBox(height: TSpacing.md),
-                        Text('暂无任务',
+                        Text(searching ? '未找到匹配任务' : '暂无任务',
                             style:
                                 TextStyle(color: scheme.onSurfaceVariant)),
                         const SizedBox(height: TSpacing.xs),
-                        Text('在上方输入框添加第一条任务',
+                        Text(
+                            searching
+                                ? '换个关键词试试'
+                                : '在上方输入框添加第一条任务',
                             style: TextStyle(
                                 fontSize: 12,
                                 color: scheme.onSurfaceVariant)),
@@ -1154,7 +1217,9 @@ class _HomePageState extends State<HomePage> {
                     ],
                   )
                 else
-                  for (final t in active) _taskCard(t),
+                  for (final t in active)
+                    _taskCard(t,
+                        listLabel: searching ? _listTitles[t.listId] : null),
                 if (completed.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(
@@ -1196,19 +1261,32 @@ class _HomePageState extends State<HomePage> {
 
   Widget _buildPage(BuildContext context) {
     final bindings = <ShortcutActivator, VoidCallback>{};
+    bindings[LogicalKeySet(LogicalKeyboardKey.escape)] = _exitSearch;
     if (!kIsWeb) {
       final modifier = defaultTargetPlatform == TargetPlatform.macOS
           ? LogicalKeyboardKey.meta
           : LogicalKeyboardKey.control;
       bindings[LogicalKeySet(modifier, LogicalKeyboardKey.comma)] =
           _openSettings;
+      final desktop = defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.linux;
+      if (desktop) {
+        bindings[SingleActivator(LogicalKeyboardKey.keyF,
+            meta: modifier == LogicalKeyboardKey.meta,
+            control: modifier == LogicalKeyboardKey.control,
+            includeRepeats: false)] = _enterSearch;
+      }
     }
     final smartLabel = _smartViews
         .firstWhere((v) => v.$1 == _view, orElse: () => _smartViews.first)
         .$2;
     return CallbackShortcuts(
       bindings: bindings,
-      child: ListenableBuilder(
+      child: Focus(
+        focusNode: _homeFocus,
+        autofocus: true,
+        child: ListenableBuilder(
         listenable: Listenable.merge([widget.controller, widget.appState]),
         builder: (context, _) {
           final appState = widget.appState;
@@ -1218,12 +1296,44 @@ class _HomePageState extends State<HomePage> {
               backgroundColor:
                   appState.bgActive ? Colors.transparent : null,
               appBar: AppBar(
-                title: _view == 'list'
-                    ? StreamBuilder<TaskListRow?>(
-                        stream: service.watchList(_listId!),
-                        builder: (context, snap) =>
-                            Text(snap.data?.title ?? '清单'))
-                    : Text(smartLabel),
+                actionsPadding: const EdgeInsets.only(right: TSpacing.sm),
+                title: _searchActive
+                    ? TextField(
+                        controller: _searchController,
+                        focusNode: _searchFocus,
+                        autofocus: true,
+                        textInputAction: TextInputAction.search,
+                        decoration: InputDecoration(
+                          hintText: '搜索任务、步骤、备注',
+                          border: InputBorder.none,
+                          suffixIcon: Focus(
+                            canRequestFocus: false,
+                            skipTraversal: true,
+                            child: IconButton(
+                                tooltip: '',
+                                onPressed: _exitSearch,
+                                icon: const Icon(Icons.close)),
+                          ),
+                        ),
+                        onChanged: (_) => setState(() {}),
+                      )
+                    : _view == 'list'
+                        ? StreamBuilder<TaskListRow?>(
+                            stream: service.watchList(_listId!),
+                            builder: (context, snap) =>
+                                Text(snap.data?.title ?? '清单'))
+                        : Text(smartLabel),
+                actions: [
+                  if (!_searchActive)
+                    Semantics(
+                      button: true,
+                      label: '搜索',
+                      child: IconButton(
+                          tooltip: '',
+                          onPressed: _enterSearch,
+                          icon: const Icon(Icons.search)),
+                    ),
+                ],
               ),
               drawer: wide
                   ? null
@@ -1254,6 +1364,7 @@ class _HomePageState extends State<HomePage> {
                 : scaffold;
           });
         },
+      ),
       ),
     );
   }
