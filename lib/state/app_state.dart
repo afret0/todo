@@ -38,7 +38,7 @@ class AppState extends ChangeNotifier {
   static const fontFamilyDefault = TFonts.system;
   static const fontScaleDefault = 100;
   static const fontScaleMin = 85;
-  static const fontScaleMax = 140;
+  static const fontScaleMax = 200;
   static const fontScaleStep = 5;
 
   String view = openViewDefault;

@@ -276,8 +276,8 @@ void main() {
     await app.setFontScale(85);
     expect(store.metas[uiFontScaleSettingKey], '85');
     expect((await fresh()).fontScale, 85);
-    await app.setFontScale(140);
-    expect((await fresh()).fontScale, 140);
+    await app.setFontScale(200);
+    expect((await fresh()).fontScale, 200);
     await app.setFontScale(120);
     expect((await fresh()).fontScale, 120);
   });
@@ -285,13 +285,15 @@ void main() {
   test('字号越界或非步进不写入且非法存量回退默认', () async {
     await app.init();
     await app.setFontScale(80);
-    await app.setFontScale(145);
+    await app.setFontScale(205);
     await app.setFontScale(101);
     expect(app.fontScale, AppState.fontScaleDefault);
     expect(store.metas[uiFontScaleSettingKey], isNull);
     store.metas[uiFontScaleSettingKey] = 'bogus';
     expect((await fresh()).fontScale, AppState.fontScaleDefault);
     store.metas[uiFontScaleSettingKey] = '141';
+    expect((await fresh()).fontScale, AppState.fontScaleDefault);
+    store.metas[uiFontScaleSettingKey] = '205';
     expect((await fresh()).fontScale, AppState.fontScaleDefault);
   });
 }
