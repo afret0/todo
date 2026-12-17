@@ -922,9 +922,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       key: ValueKey('task-${t.id}'),
       margin: const EdgeInsets.symmetric(
           horizontal: TSpacing.lg, vertical: TSpacing.sm),
-      color: widget.appState.cardOpaque
-          ? scheme.surfaceContainerLow
-          : scheme.surfaceContainerLow.withValues(alpha: 0.8),
+      color: scheme.surfaceContainerLow,
       child: InkWell(
         mouseCursor: WidgetStateMouseCursor.clickable,
         borderRadius: BorderRadius.circular(TRadius.md),

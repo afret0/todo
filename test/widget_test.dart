@@ -254,7 +254,7 @@ void main() {
     await tester.runAsync(() => db.close());
   });
 
-  testWidgets('缺省随机背景透出且卡片半透明', (tester) async {
+  testWidgets('缺省随机背景仅间隙透出且卡片实色', (tester) async {
     final db = AppDb(NativeDatabase.memory());
     final store = DriftSyncStore(db);
     final controller = SyncController(store: store);
@@ -279,11 +279,11 @@ void main() {
     await tester.pump();
 
     expect(appState.bgActive, isTrue);
-    expect(appState.cardOpaque, isFalse);
+    expect(appState.scope, AppState.bgScopePane);
+    expect(appState.paneOpaque(true), isFalse);
     expect(find.byType(ShellBackground), findsOneWidget);
     final card = tester.widget<Card>(find.byType(Card).first);
-    expect(card.color,
-        buildTodoTheme().colorScheme.surfaceContainerLow.withValues(alpha: 0.8));
+    expect(card.color, buildTodoTheme().colorScheme.surfaceContainerLow);
 
     controller.dispose();
     appState.dispose();

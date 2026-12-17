@@ -24,12 +24,12 @@ void main() {
     return next;
   }
 
-  test('缺省暗色且缺省随机背景落库全部区域全部形状', () async {
+  test('缺省暗色且缺省随机背景落库栏间间隙全部形状', () async {
     await app.init();
     expect(app.dark, isTrue);
     expect(app.themeId, shellBgRandom);
     expect(app.theme, isNotNull);
-    expect(app.scope, AppState.bgScopeFull);
+    expect(app.scope, AppState.bgScopePane);
     expect(app.shapes, shellBgAllShapeIds.toSet());
     expect(app.bgActive, isTrue);
     expect(store.metas[bgThemeSettingKey], shellBgRandom);
@@ -71,7 +71,6 @@ void main() {
     expect(none.themeId, shellBgNone);
     expect(none.bgActive, isFalse);
     expect(none.sidebarOpaque, isTrue);
-    expect(none.cardOpaque, isTrue);
   });
 
   test('未知主题不写入且非法存量回退默认随机', () async {
@@ -107,13 +106,21 @@ void main() {
 
   test('范围切换落库且非法存量回退默认', () async {
     await app.init();
-    await app.setScope(AppState.bgScopePane);
-    expect(store.metas[bgScopeSettingKey], AppState.bgScopePane);
-    expect((await fresh()).scope, AppState.bgScopePane);
+    await app.setScope(AppState.bgScopeEmpty);
+    expect(store.metas[bgScopeSettingKey], AppState.bgScopeEmpty);
+    expect((await fresh()).scope, AppState.bgScopeEmpty);
     await app.setScope('bogus');
-    expect(app.scope, AppState.bgScopePane);
+    expect(app.scope, AppState.bgScopeEmpty);
     store.metas[bgScopeSettingKey] = 'bogus';
-    expect((await fresh()).scope, AppState.bgScopeFull);
+    expect((await fresh()).scope, AppState.bgScopePane);
+  });
+
+  test('存量全部区域并入栏间间隙', () async {
+    store.metas[bgScopeSettingKey] = 'full';
+    await app.init();
+    expect(app.scope, AppState.bgScopePane);
+    expect(app.sidebarOpaque, isFalse);
+    expect(app.paneOpaque(true), isFalse);
   });
 
   test('形状勾选落库全不选为素纸底且重启保留', () async {
@@ -142,18 +149,11 @@ void main() {
     expect(app.sidebarOpaque, isFalse);
     expect(app.paneOpaque(true), isFalse);
     expect(app.paneOpaque(false), isFalse);
-    expect(app.cardOpaque, isFalse);
-
-    await app.setScope(AppState.bgScopePane);
-    expect(app.sidebarOpaque, isFalse);
-    expect(app.paneOpaque(true), isFalse);
-    expect(app.cardOpaque, isTrue);
 
     await app.setScope(AppState.bgScopeEmpty);
     expect(app.sidebarOpaque, isTrue);
     expect(app.paneOpaque(true), isTrue);
     expect(app.paneOpaque(false), isFalse);
-    expect(app.cardOpaque, isTrue);
   });
 
   test('打开位置缺省我的一天且切换落库重启保留', () async {

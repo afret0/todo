@@ -18,9 +18,8 @@ class AppState extends ChangeNotifier {
   final SyncStore store;
 
   static const bgScopePane = 'pane';
-  static const bgScopeFull = 'full';
   static const bgScopeEmpty = 'empty';
-  static const bgScopeDefault = bgScopeFull;
+  static const bgScopeDefault = bgScopePane;
 
   static const openViewDefault = 'myDay';
   static const knownOpenViews = {'myDay', 'important', 'planned', 'all', 'list'};
@@ -59,10 +58,11 @@ class AppState extends ChangeNotifier {
       logInfo('skip, 背景主题设置非法回退默认, raw: $savedTheme, fallback: $themeId');
     }
     final savedScope = await store.meta(bgScopeSettingKey);
-    if (savedScope == bgScopePane ||
-        savedScope == bgScopeFull ||
-        savedScope == bgScopeEmpty) {
+    if (savedScope == bgScopePane || savedScope == bgScopeEmpty) {
       scope = savedScope!;
+    } else if (savedScope == 'full') {
+      scope = bgScopePane;
+      logInfo('done, 背景范围全部区域已并入栏间间隙, full -> $scope');
     } else if (savedScope != null) {
       logInfo('skip, 背景范围设置非法回退默认, raw: $savedScope, fallback: $scope');
     }
@@ -124,8 +124,6 @@ class AppState extends ChangeNotifier {
 
   bool paneOpaque(bool hasTasks) =>
       !bgActive || (scope == bgScopeEmpty && hasTasks);
-
-  bool get cardOpaque => !bgActive || scope != bgScopeFull;
 
   Future<void> setOpenLocation(String nextView, String? nextListId) async {
     if (!knownOpenViews.contains(nextView) ||
@@ -223,9 +221,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> setScope(String value) async {
-    if (value != bgScopePane &&
-        value != bgScopeFull &&
-        value != bgScopeEmpty) {
+    if (value != bgScopePane && value != bgScopeEmpty) {
       logInfo('skip, 未知背景范围标识不写入, bgScope: $value');
       return;
     }
