@@ -42,6 +42,32 @@ void main() {
     }
   });
 
+  test('构图随种子变化且波浪恒贴底', () {
+    final blobYs = <double>[];
+    final ringYs = <double>[];
+    final shapeYs = <double>[];
+    for (var seed = 1; seed <= 40; seed++) {
+      final theme = ShellBgTheme(
+          id: shellBgRandom,
+          name: '随机图案',
+          hue: 200,
+          sat: 0.45,
+          light: 0.64,
+          seed: seed);
+      final scene = shellBgScene(theme, dark: true);
+      blobYs.addAll(scene.blobs.map((e) => e.cy));
+      ringYs.addAll(scene.rings.map((e) => e.cy));
+      shapeYs.addAll(scene.shapes.map((e) => e.cy));
+      for (final w in scene.waves) {
+        expect(w.base, greaterThanOrEqualTo(0.90));
+      }
+    }
+    expect(blobYs.any((y) => y < 0.5), isTrue);
+    expect(blobYs.any((y) => y > 0.8), isTrue);
+    expect(ringYs.any((y) => y > 0.42), isTrue);
+    expect(shapeYs.any((y) => y < 0.18 || y > 0.68), isTrue);
+  });
+
   test('任何主题明暗两版文字对比度均不低于 4.5', () {
     for (final theme in shellBgThemes) {
       for (final dark in [true, false]) {

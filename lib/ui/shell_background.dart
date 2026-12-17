@@ -112,7 +112,7 @@ ShellBgScene shellBgScene(ShellBgTheme theme, {required bool dark}) {
   final blobSlot = 1.0 / blobCount;
   for (var i = 0; i < blobCount; i++) {
     final cx = (i + r.range(0.25, 0.75)) * blobSlot;
-    final cy = r.range(0.80, 1.05);
+    final cy = r.range(0.15, 1.05);
     final rad = r.range(0.34, 0.60);
     blobs.add(ShellBgCircle(
         cx, cy, rad, _elementColor(r, theme, dark, 24, _blobDarkW, _blobLightW)));
@@ -122,7 +122,7 @@ ShellBgScene shellBgScene(ShellBgTheme theme, {required bool dark}) {
   final ringSlot = 1.0 / ringCount;
   for (var i = 0; i < ringCount; i++) {
     final cx = (i + r.range(0.10, 0.90)) * ringSlot;
-    final cy = r.range(0.08, 0.42);
+    final cy = r.range(0.08, 0.90);
     final rad = r.range(0.09, 0.20);
     final stroke = r.range(0.012, 0.026);
     rings.add(ShellBgRing(cx, cy, rad, stroke,
@@ -132,7 +132,7 @@ ShellBgScene shellBgScene(ShellBgTheme theme, {required bool dark}) {
   final dotCount = 5 + (r.next() * 8).floor();
   for (var i = 0; i < dotCount; i++) {
     final cx = r.next();
-    final cy = r.range(0.16, 0.80);
+    final cy = r.range(0.08, 0.92);
     final rad = r.range(0.004, 0.009);
     dots.add(ShellBgCircle(
         cx, cy, rad, _elementColor(r, theme, dark, 30, _dotDarkW, _dotLightW)));
@@ -184,7 +184,7 @@ ShellBgScene shellBgScene(ShellBgTheme theme, {required bool dark}) {
   for (var i = 0; i < kinds.length; i++) {
     final kind = kinds[i];
     final cx = (i + r.range(0.25, 0.75)) * shapeSlot;
-    final cy = r.range(0.18, 0.68);
+    final cy = r.range(0.10, 0.90);
     final filled =
         kind == 'tri' || kind == 'plus' || kind == 'sparkle' || kind == 'semi';
     double size;
