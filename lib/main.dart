@@ -13,6 +13,7 @@ import 'data/todo_service.dart';
 import 'image_preview_app.dart';
 import 'state/app_state.dart';
 import 'state/sync_controller.dart';
+import 'state/window_prefs.dart';
 import 'ui/home_page.dart';
 import 'ui/image_preview_controller.dart';
 import 'ui/theme.dart';
@@ -48,6 +49,10 @@ Future<void> main() async {
     final db = await openAppDb();
     final store = DriftSyncStore(db);
     DialogDirMemory.install(read: store.meta, write: store.setMeta);
+    if (_isDesktopNative) {
+      activeWindowSession =
+          await WindowSession.init(read: store.meta, write: store.setMeta);
+    }
     final controller = SyncController(store: store);
     await controller.init();
     final appState = AppState(store);
