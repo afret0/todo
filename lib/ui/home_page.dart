@@ -920,9 +920,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             listLabel != null);
     final card = Card(
       key: ValueKey('task-${t.id}'),
+      margin: const EdgeInsets.symmetric(
+          horizontal: TSpacing.lg, vertical: TSpacing.sm),
       color: widget.appState.cardOpaque
           ? scheme.surfaceContainerLow
-          : Colors.transparent,
+          : scheme.surfaceContainerLow.withValues(alpha: 0.8),
       child: InkWell(
         mouseCursor: WidgetStateMouseCursor.clickable,
         borderRadius: BorderRadius.circular(TRadius.md),
@@ -945,6 +947,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(t.title,
+                        maxLines: widget.appState.taskTitleLines,
+                        overflow: TextOverflow.ellipsis,
                         style: completed
                             ? TextStyle(
                                 decoration: TextDecoration.lineThrough,

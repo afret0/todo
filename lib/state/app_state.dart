@@ -10,6 +10,7 @@ const uiDarkSettingKey = 'uiDark';
 const uiViewSettingKey = 'uiView';
 const uiListIdSettingKey = 'uiListId';
 const uiTaskSortSettingKey = 'uiTaskSort';
+const uiTaskTitleLinesSettingKey = 'uiTaskTitleLines';
 
 class AppState extends ChangeNotifier {
   AppState(this.store);
@@ -28,9 +29,14 @@ class AppState extends ChangeNotifier {
   static const taskSortCreatedAsc = 'createdAsc';
   static const taskSortCreatedDesc = 'createdDesc';
 
+  static const taskTitleLinesDefault = 5;
+  static const taskTitleLinesMin = 1;
+  static const taskTitleLinesMax = 10;
+
   String view = openViewDefault;
   String? listId;
   String taskSort = taskSortManual;
+  int taskTitleLines = taskTitleLinesDefault;
 
   bool dark = true;
   String themeId = shellBgRandom;
@@ -88,6 +94,18 @@ class AppState extends ChangeNotifier {
       taskSort = savedTaskSort!;
     } else if (savedTaskSort != null && savedTaskSort != taskSortManual) {
       logInfo('skip, 任务排序存量非法回退手动, raw: $savedTaskSort');
+    }
+    final savedTitleLines = await store.meta(uiTaskTitleLinesSettingKey);
+    if (savedTitleLines != null) {
+      final parsed = int.tryParse(savedTitleLines);
+      if (parsed != null &&
+          parsed >= taskTitleLinesMin &&
+          parsed <= taskTitleLinesMax) {
+        taskTitleLines = parsed;
+      } else {
+        logInfo(
+            'skip, 标题行数存量非法回退默认, raw: $savedTitleLines, fallback: $taskTitleLines');
+      }
     }
     if (themeId == shellBgRandom) {
       logInfo('hit, 启动重随随机背景, savedTheme: ${savedTheme ?? '(未设置)'}');
@@ -150,6 +168,21 @@ class AppState extends ChangeNotifier {
     logInfo('done, 任务排序已切换, $taskSort -> $next');
     taskSort = next;
     await store.setMeta(uiTaskSortSettingKey, next);
+    notifyListeners();
+  }
+
+  Future<void> setTaskTitleLines(int value) async {
+    if (value < taskTitleLinesMin || value > taskTitleLinesMax) {
+      logInfo(
+          'skip, 标题行数越界不写入, 判定: 需要 $taskTitleLinesMin<=lines<=$taskTitleLinesMax, lines: $value');
+      return;
+    }
+    if (value == taskTitleLines) {
+      return;
+    }
+    logInfo('done, 标题行数已更新, $taskTitleLines -> $value');
+    taskTitleLines = value;
+    await store.setMeta(uiTaskTitleLinesSettingKey, '$value');
     notifyListeners();
   }
 
