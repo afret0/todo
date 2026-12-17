@@ -216,55 +216,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _pickerRow('背景主题', app.theme?.name ?? '不使用', _pickBgTheme),
       _pickerRow('背景范围', _scopeLabel(), _pickBgScope),
       _pickerRow('背景形状', _shapesLabel(), _pickBgShapes),
-      _pickerRow(
-          '标题最多行数', '${app.taskTitleLines} 行', _pickTaskTitleLines),
     ]);
-  }
-
-  Future<void> _pickTaskTitleLines() async {
-    final picked = await showDialog<int>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('标题最多行数'),
-        content: SizedBox(
-          width: 380,
-          child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const Padding(
-                padding: EdgeInsets.only(bottom: TSpacing.sm),
-                child: Text('任务卡标题超出后截断加 …，编辑时仍显示全文',
-                    style: TextStyle(fontSize: 12)),
-              ),
-              for (var n = AppState.taskTitleLinesMin;
-                  n <= AppState.taskTitleLinesMax;
-                  n++)
-                _linesOption(n),
-            ]),
-          ),
-        ),
-      ),
-    );
-    if (picked != null) {
-      await app.setTaskTitleLines(picked);
-    }
-  }
-
-  Widget _linesOption(int n) {
-    final scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      mouseCursor: WidgetStateMouseCursor.clickable,
-      borderRadius: BorderRadius.circular(TRadius.sm),
-      onTap: () => Navigator.pop(context, n),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-            horizontal: TSpacing.sm, vertical: TSpacing.sm),
-        child: Row(children: [
-          Expanded(child: Text('$n 行')),
-          if (app.taskTitleLines == n)
-            Icon(Icons.check, size: 18, color: scheme.primary),
-        ]),
-      ),
-    );
   }
 
   String _scopeLabel() {
