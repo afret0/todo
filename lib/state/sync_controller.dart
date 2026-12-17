@@ -31,6 +31,7 @@ class SyncController extends ChangeNotifier {
   SyncConfig? config;
   String? deviceId;
   bool syncing = false;
+  bool _dirtyDuringRound = false;
   String? lastError;
   SyncReport? lastReport;
   int? lastSyncAt;
@@ -124,17 +125,22 @@ class SyncController extends ChangeNotifier {
       return;
     }
     _debounce?.cancel();
-    _debounce = Timer(syncDebounce, () => syncNow(trigger: '变更'));
+    _debounce = Timer(syncDebounce, () => syncNow(trigger: '变更', local: true));
   }
 
-  Future<void> syncNow({required String trigger}) async {
+  Future<void> syncNow({required String trigger, bool local = false}) async {
     final engine = _engine;
     if (engine == null) {
       logInfo('skip, 未配置同步后端, trigger: $trigger');
       return;
     }
     if (syncing) {
-      logInfo('skip, 上一轮同步仍在进行, trigger: $trigger');
+      if (local) {
+        _dirtyDuringRound = true;
+        logInfo('skip, 上一轮同步仍在进行, 轮后补跑本地变更, trigger: $trigger');
+      } else {
+        logInfo('skip, 上一轮同步仍在进行, trigger: $trigger');
+      }
       return;
     }
     syncing = true;
@@ -153,6 +159,11 @@ class SyncController extends ChangeNotifier {
     } finally {
       syncing = false;
       notifyListeners();
+    }
+    if (_dirtyDuringRound) {
+      _dirtyDuringRound = false;
+      logInfo('hit, 轮内有本地变更被跳过, 立即补跑一轮');
+      await syncNow(trigger: '补跑', local: true);
     }
   }
 

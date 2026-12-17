@@ -158,5 +158,39 @@ void main() {
 
       await teardown(tester);
     });
+
+    testWidgets('轮内变更防重入跳过后自动补跑一轮', (tester) async {
+      await initHarness(tester);
+      pumpHome(tester);
+      await settle(tester);
+      backend.ops.clear();
+      hold = Completer<void>();
+
+      unawaited(controller.syncNow(trigger: '手动'));
+      expect(controller.syncing, isTrue);
+
+      await service.addTask(listId: 'default', title: '轮内变更');
+      await tester.pump(const Duration(seconds: 3));
+      expect(
+          backend.ops
+              .where((op) => op.startsWith('PUT devices/') && op.contains('/seg-'))
+              .length,
+          0);
+
+      hold!.complete();
+      hold = null;
+      await settle(tester);
+      await settle(tester);
+
+      expect(backend.ops.where((op) => op == 'LIST devices').length, 2);
+      expect(
+          backend.ops
+              .where((op) => op.startsWith('PUT devices/') && op.contains('/seg-'))
+              .length,
+          1);
+      expect(controller.lastError, isNull);
+
+      await teardown(tester);
+    });
   });
 }

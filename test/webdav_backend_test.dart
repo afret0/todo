@@ -53,6 +53,25 @@ void main() {
     ]);
   });
 
+  test('ensureDeviceDir 同实例只 MKCOL 一次, 后续调用零请求', () async {
+    final calls = <String>[];
+    final backend = backendWith(MockClient((req) async {
+      calls.add('${req.method} ${req.url.path}');
+      return http.Response('', 405);
+    }));
+
+    await backend.ensureDeviceDir('dev-a');
+    await backend.ensureDeviceDir('dev-a');
+    await backend.ensureDeviceDir('dev-b');
+
+    expect(calls, [
+      'MKCOL /dav/todo/devices/',
+      'MKCOL /dav/todo/devices/dev-a/',
+      'MKCOL /dav/todo/devices/',
+      'MKCOL /dav/todo/devices/dev-b/',
+    ]);
+  });
+
   test('PROPFIND Depth1 解析设备目录, 过滤文件与自身', () async {
     const body = '<?xml version="1.0" encoding="utf-8"?>'
         '<d:multistatus xmlns:d="DAV:">'

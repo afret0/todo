@@ -20,6 +20,7 @@ class WebDavBackend implements SyncBackend {
   final Uri _base;
   final String _auth;
   final http.Client _client;
+  final Set<String> _deviceDirsReady = {};
 
   @override
   String get label => 'webdav';
@@ -127,8 +128,13 @@ class WebDavBackend implements SyncBackend {
   }
 
   @override
-  Future<void> ensureDeviceDir(String deviceId) =>
-      _ensureCollections(SyncLayout.headKey(deviceId));
+  Future<void> ensureDeviceDir(String deviceId) async {
+    if (_deviceDirsReady.contains(deviceId)) {
+      return;
+    }
+    await _ensureCollections(SyncLayout.headKey(deviceId));
+    _deviceDirsReady.add(deviceId);
+  }
 
   @override
   Future<void> delete(String key) async {
