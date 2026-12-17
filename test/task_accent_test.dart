@@ -12,15 +12,22 @@ void main() {
     return d > 180 ? 360 - d : d;
   }
 
-  test('相邻创建序色相按黄金角分散', () {
+  test('相邻显示位色相恒差一个步长且永不撞色', () {
+    expect(taskAccentHueStep, greaterThanOrEqualTo(30));
     for (var i = 0; i < 50; i++) {
-      expect(hueGap(i, i + 1), greaterThanOrEqualTo(100));
+      expect(hueGap(i, i + 1), closeTo(taskAccentHueStep, 1));
     }
   });
 
-  test('百个创建序不重色', () {
-    final colors = {for (var i = 0; i < 100; i++) taskAccentColor(i, dark: true)};
-    expect(colors.length, 100);
+  test('渐变首尾相接成连续光谱且八步绕回原点', () {
+    for (var i = 0; i < 20; i++) {
+      final g = taskAccentGradient(i, dark: true);
+      expect(g.colors.first, taskAccentColor(i, dark: true));
+      expect(g.colors.last, taskAccentColor(i + 1, dark: true));
+      expect(g.colors.last,
+          taskAccentGradient(i + 1, dark: true).colors.first);
+    }
+    expect(taskAccentColor(8, dark: true), taskAccentColor(0, dark: true));
   });
 
   test('暗哑不抢视线且明暗两套取值不同', () {

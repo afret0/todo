@@ -355,7 +355,7 @@ void main() {
     await tester.runAsync(() => db.close());
   });
 
-  testWidgets('任务卡左缘彩色圆角竖线随 id 固定且已完成同样带', (tester) async {
+  testWidgets('任务卡左缘光谱渐变竖线按显示位置且已完成同样带', (tester) async {
     final db = AppDb(NativeDatabase.memory());
     final store = DriftSyncStore(db);
     final controller = SyncController(store: store);
@@ -372,7 +372,6 @@ void main() {
       await service.seedDefaultList();
       await service.addTask(
           listId: TodoService.defaultListId, title: '甲', myDay: true);
-      await Future<void>.delayed(const Duration(milliseconds: 2));
       await service.addTask(
           listId: TodoService.defaultListId, title: '乙', myDay: true);
       final rows = await db.select(db.task).get();
@@ -384,7 +383,7 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump();
 
-    void expectStrip(String title, int rank) {
+    void expectStrip(String title, int index) {
       final card = find
           .ancestor(of: find.text(title), matching: find.byType(Card))
           .first;
@@ -400,7 +399,7 @@ void main() {
           .first;
       final decoration =
           tester.widget<DecoratedBox>(strip).decoration as BoxDecoration;
-      expect(decoration.color, taskAccentColor(rank, dark: true));
+      expect(decoration.gradient, taskAccentGradient(index, dark: true));
       expect(decoration.borderRadius, BorderRadius.circular(1.5));
       expect(tester.getSize(strip).width, TLayout.taskAccentWidth);
     }

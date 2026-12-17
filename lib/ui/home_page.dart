@@ -71,8 +71,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _searchActive = false;
   StreamSubscription<List<StepRow>>? _stepsSub;
   List<StepRow> _allSteps = const [];
-  StreamSubscription<List<TaskRow>>? _accentRankSub;
-  Map<String, int> _accentRanks = const {};
   Map<String, String> _listTitles = const {};
   final List<PickedAttachment> _stagedImages = [];
   String? _stagedView;
@@ -118,12 +116,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         setState(() => _allSteps = rows);
       }
     });
-    _accentRankSub = service.watchTasks('all', createdAsc: true).listen((rows) {
-      if (mounted) {
-        setState(() =>
-            _accentRanks = {for (var i = 0; i < rows.length; i++) rows[i].id: i});
-      }
-    });
     WidgetsBinding.instance.addObserver(this);
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux) {
       const MethodChannel('todo/app_active').setMethodCallHandler((call) async {
@@ -155,7 +147,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.controller.removeListener(_syncListener);
     _addFocus.removeListener(_onAddFocusChanged);
     _listsSub?.cancel();
-    _accentRankSub?.cancel();
     _taskImagesSub?.cancel();
     _cachedHashesSub?.cancel();
     _stepsSub?.cancel();
@@ -917,7 +908,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Widget _taskCard(TaskRow t,
-      {int? reorderIndex,
+      {required int accentIndex,
+      int? reorderIndex,
       bool delayedDrag = false,
       String? listLabel}) {
     final scheme = Theme.of(context).colorScheme;
@@ -939,7 +931,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         borderRadius: BorderRadius.circular(TRadius.md),
         onTap: () => _openDetail(t.id),
         child: _AccentStrip(
-          color: taskAccentColor(_accentRanks[t.id] ?? 0, dark: dark),
+          gradient: taskAccentGradient(accentIndex, dark: dark),
           child: Padding(
             padding: const EdgeInsets.symmetric(
                 horizontal: TSpacing.sm, vertical: TSpacing.xs),
@@ -1258,6 +1250,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     children: [
                       for (var i = 0; i < active.length; i++)
                         _taskCard(active[i],
+                            accentIndex: i,
                             reorderIndex: i,
                             delayedDrag: mobile),
                     ],
@@ -1265,6 +1258,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 else
                   for (var i = 0; i < active.length; i++)
                     _taskCard(active[i],
+                        accentIndex: i,
                         listLabel: searching ? _listTitles[active[i].listId] : null),
                 if (completed.isNotEmpty)
                   Padding(
@@ -1291,7 +1285,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   ),
                 if (_showCompleted)
                   for (var i = 0; i < completed.length; i++)
-                    _taskCard(completed[i]),
+                    _taskCard(completed[i], accentIndex: active.length + i),
               ],
             ),
           ),
@@ -1439,9 +1433,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 }
 
 class _AccentStrip extends StatelessWidget {
-  const _AccentStrip({required this.color, required this.child});
+  const _AccentStrip({required this.gradient, required this.child});
 
-  final Color color;
+  final LinearGradient gradient;
   final Widget child;
 
   @override
@@ -1455,7 +1449,7 @@ class _AccentStrip extends StatelessWidget {
         width: TLayout.taskAccentWidth,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: color,
+            gradient: gradient,
             borderRadius: BorderRadius.circular(TLayout.taskAccentWidth / 2),
           ),
         ),

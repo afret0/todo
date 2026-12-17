@@ -250,7 +250,19 @@ ThemeData buildTodoTheme(
   );
 }
 
-Color taskAccentColor(int rank, {required bool dark}) {
-  final hue = (rank * 137.508) % 360;
+const double taskAccentHueStep = 45;
+
+Color taskAccentColor(int index, {required bool dark}) {
+  final hue = (index * taskAccentHueStep) % 360;
   return HSVColor.fromAHSV(1, hue, 0.62, dark ? 0.72 : 0.55).toColor();
 }
+
+LinearGradient taskAccentGradient(int index, {required bool dark}) =>
+    LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [
+        taskAccentColor(index, dark: dark),
+        taskAccentColor(index + 1, dark: dark),
+      ],
+    );
