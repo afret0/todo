@@ -254,7 +254,7 @@ void main() {
     await tester.runAsync(() => db.close());
   });
 
-  testWidgets('缺省随机背景透出且卡片透明', (tester) async {
+  testWidgets('缺省随机背景透出且卡片半透明', (tester) async {
     final db = AppDb(NativeDatabase.memory());
     final store = DriftSyncStore(db);
     final controller = SyncController(store: store);
@@ -282,7 +282,69 @@ void main() {
     expect(appState.cardOpaque, isFalse);
     expect(find.byType(ShellBackground), findsOneWidget);
     final card = tester.widget<Card>(find.byType(Card).first);
-    expect(card.color, Colors.transparent);
+    expect(card.color,
+        buildTodoTheme().colorScheme.surfaceContainerLow.withValues(alpha: 0.8));
+
+    controller.dispose();
+    appState.dispose();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(() => db.close());
+  });
+
+  testWidgets('任务卡标题超行截断, 行数设置即时生效且卡片间隔区分', (tester) async {
+    final db = AppDb(NativeDatabase.memory());
+    final store = DriftSyncStore(db);
+    final controller = SyncController(store: store);
+    final appState = AppState(store);
+    late TodoService service;
+    final longTitle = '超长任务标题' * 60;
+    final secondTitle = '另一条超长任务' * 60;
+    await tester.runAsync(() async {
+      await controller.init();
+      await appState.init();
+      service = TodoService(
+          db: db,
+          store: store,
+          deviceId: controller.deviceId!,
+          onChanged: controller.markLocalChanged);
+      await service.seedDefaultList();
+      await service.addTask(
+          listId: TodoService.defaultListId, title: longTitle, myDay: true);
+      await service.addTask(
+          listId: TodoService.defaultListId, title: secondTitle, myDay: true);
+    });
+    await tester.pumpWidget(TodoApp(
+        controller: controller, service: service, appState: appState));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+
+    final titleFinder = find.text(longTitle);
+    expect(titleFinder, findsOneWidget);
+    final titleWidget = tester.widget<Text>(titleFinder);
+    expect(titleWidget.maxLines, 5);
+    expect(titleWidget.overflow, TextOverflow.ellipsis);
+    expect(tester.getSize(titleFinder).height, closeTo(5 * 24.0, 0.5));
+
+    final card1 =
+        find.ancestor(of: titleFinder, matching: find.byType(Card)).first;
+    final card2 = find
+        .ancestor(of: find.text(secondTitle), matching: find.byType(Card))
+        .first;
+    final inner1 =
+        find.descendant(of: card1, matching: find.byType(Material)).first;
+    final inner2 =
+        find.descendant(of: card2, matching: find.byType(Material)).first;
+    expect(tester.getRect(inner2).top - tester.getRect(inner1).bottom,
+        2 * TSpacing.sm);
+
+    await appState.setTaskTitleLines(2);
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+    await tester.pump();
+    expect(tester.widget<Text>(titleFinder).maxLines, 2);
+    expect(tester.getSize(titleFinder).height, closeTo(2 * 24.0, 0.5));
 
     controller.dispose();
     appState.dispose();

@@ -226,4 +226,28 @@ void main() {
     await app.init();
     expect(app.taskSort, AppState.taskSortManual);
   });
+
+  test('标题行数缺省5, 设置落库重启保留', () async {
+    await app.init();
+    expect(app.taskTitleLines, AppState.taskTitleLinesDefault);
+    await app.setTaskTitleLines(3);
+    expect(store.metas[uiTaskTitleLinesSettingKey], '3');
+    expect((await fresh()).taskTitleLines, 3);
+    await app.setTaskTitleLines(1);
+    expect((await fresh()).taskTitleLines, 1);
+    await app.setTaskTitleLines(10);
+    expect((await fresh()).taskTitleLines, 10);
+  });
+
+  test('标题行数越界不写入且非法存量回退默认', () async {
+    await app.init();
+    await app.setTaskTitleLines(0);
+    await app.setTaskTitleLines(11);
+    expect(app.taskTitleLines, AppState.taskTitleLinesDefault);
+    expect(store.metas[uiTaskTitleLinesSettingKey], isNull);
+    store.metas[uiTaskTitleLinesSettingKey] = 'bogus';
+    expect((await fresh()).taskTitleLines, AppState.taskTitleLinesDefault);
+    store.metas[uiTaskTitleLinesSettingKey] = '11';
+    expect((await fresh()).taskTitleLines, AppState.taskTitleLinesDefault);
+  });
 }

@@ -93,6 +93,19 @@ void main() {
     await cleanup(tester);
   });
 
+  testWidgets('标题行数选择落库', (tester) async {
+    await pumpSettings(tester);
+    expect(find.text('标题最多行数'), findsOneWidget);
+    expect(find.text('5 行'), findsOneWidget);
+    await tester.tap(find.text('选择…').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('3 行'));
+    await tester.pumpAndSettle();
+    expect(appState.taskTitleLines, 3);
+    expect(store.metas[uiTaskTitleLinesSettingKey], '3');
+    await cleanup(tester);
+  });
+
   testWidgets('深色模式切换落库', (tester) async {
     await pumpSettings(tester);
     expect(appState.dark, isTrue);
