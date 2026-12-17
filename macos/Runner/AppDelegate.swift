@@ -1,17 +1,21 @@
 import Cocoa
 import FlutterMacOS
+import desktop_multi_window
 
 @main
 class AppDelegate: FlutterAppDelegate {
   private weak var previewWindow: NSWindow?
   private var shareChannel: FlutterMethodChannel?
+  private var previewChannel: FlutterMethodChannel?
+  private var previewObservers: [NSObjectProtocol] = []
+  private var previewBoundsTimer: Timer?
 
   private static let handoffPasteboard = NSPasteboard(
     name: NSPasteboard.Name("com.afreto.todo.share"))
   private static let handoffType = NSPasteboard.PasteboardType("com.afreto.todo.shared-images")
 
   override func applicationDidFinishLaunching(_ notification: Notification) {
-    if let controller = mainWindow()?.contentViewController as? FlutterViewController {
+    if let controller = mainFlutterWindow?.contentViewController as? FlutterViewController {
       let shareChannel = FlutterMethodChannel(
         name: "todo/share",
         binaryMessenger: controller.engine.binaryMessenger)
@@ -26,6 +30,7 @@ class AppDelegate: FlutterAppDelegate {
       let previewChannel = FlutterMethodChannel(
         name: "todo/preview_window",
         binaryMessenger: controller.engine.binaryMessenger)
+      self.previewChannel = previewChannel
       previewChannel.setMethodCallHandler { [weak self] call, result in
         guard let self = self else {
           result(nil)
@@ -37,11 +42,19 @@ class AppDelegate: FlutterAppDelegate {
           result(nil)
         case "close":
           self.previewWindow?.close()
-          self.previewWindow = nil
           result(nil)
         default:
           result(FlutterMethodNotImplemented)
         }
+      }
+      FlutterMultiWindowPlugin.setOnWindowCreatedCallback { [weak self] controller in
+        let window = controller.view.window
+          ?? NSApp.windows.first(where: { $0.contentViewController === controller })
+        guard let window = window else {
+          NSLog("fail, 预览窗创建回调拿不到窗口")
+          return
+        }
+        self?.trackPreviewWindow(window)
       }
     }
     super.applicationDidFinishLaunching(notification)
@@ -71,28 +84,85 @@ class AppDelegate: FlutterAppDelegate {
     return items
   }
 
-  private func mainWindow() -> NSWindow? {
-    return NSApp.windows.first(where: {
-      $0.contentViewController is FlutterViewController && $0 !== previewWindow
-    })
+  private func trackPreviewWindow(_ window: NSWindow) {
+    if previewWindow === window { return }
+    untrackPreviewWindow()
+    previewWindow = window
+    window.isRestorable = false
+    let center = NotificationCenter.default
+    previewObservers.append(
+      center.addObserver(
+        forName: NSWindow.willCloseNotification, object: window, queue: .main
+      ) { [weak self] _ in
+        self?.reportPreviewBounds()
+        self?.untrackPreviewWindow()
+      })
+    for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+      previewObservers.append(
+        center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+          self?.schedulePreviewBoundsReport()
+        })
+    }
+  }
+
+  private func untrackPreviewWindow() {
+    let center = NotificationCenter.default
+    for observer in previewObservers { center.removeObserver(observer) }
+    previewObservers = []
+    previewBoundsTimer?.invalidate()
+    previewBoundsTimer = nil
+    previewWindow = nil
+  }
+
+  private func schedulePreviewBoundsReport() {
+    previewBoundsTimer?.invalidate()
+    previewBoundsTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) {
+      [weak self] _ in
+      self?.reportPreviewBounds()
+    }
+  }
+
+  private func reportPreviewBounds() {
+    guard let window = previewWindow, window.isVisible, !window.isMiniaturized else { return }
+    let frame = window.frame
+    guard frame.width > 0, frame.height > 0 else { return }
+    previewChannel?.invokeMethod(
+      "bounds",
+      arguments: [
+        "x": frame.minX, "y": frame.minY,
+        "width": frame.width, "height": frame.height,
+      ])
   }
 
   private func findPreviewWindow() -> NSWindow? {
     if let tracked = previewWindow { return tracked }
-    let main = mainWindow()
     return NSApp.windows.first(where: {
-      $0.contentViewController is FlutterViewController && $0 !== main
+      $0.contentViewController is FlutterViewController && $0 !== mainFlutterWindow
     })
   }
 
   private func configurePreviewWindow(_ args: [String: Any]) {
-    guard let window = findPreviewWindow() else { return }
-    previewWindow = window
-    window.isRestorable = false
+    guard let window = findPreviewWindow() else {
+      NSLog("fail, 配置预览窗找不到窗口, args: \(args)")
+      return
+    }
+    trackPreviewWindow(window)
     if let title = args["title"] as? String { window.title = title }
     window.minSize = NSSize(width: 320, height: 240)
-    if let width = (args["width"] as? NSNumber)?.doubleValue,
-      let height = (args["height"] as? NSNumber)?.doubleValue {
+    let width = (args["width"] as? NSNumber)?.doubleValue
+    let height = (args["height"] as? NSNumber)?.doubleValue
+    if let x = (args["x"] as? NSNumber)?.doubleValue,
+      let y = (args["y"] as? NSNumber)?.doubleValue,
+      let width = width,
+      let height = height {
+      let restored = NSRect(x: x, y: y, width: width, height: height)
+      if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(restored) }) {
+        window.setFrame(restored, display: false)
+        return
+      }
+      NSLog("skip, 已存预览窗位置完全离屏回居中, x: \(x), y: \(y)")
+    }
+    if let width = width, let height = height {
       window.setContentSize(NSSize(width: width, height: height))
     }
     if let visible = (window.screen ?? NSScreen.main)?.visibleFrame {

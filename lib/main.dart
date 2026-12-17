@@ -50,6 +50,7 @@ Future<void> main() async {
     final store = DriftSyncStore(db);
     DialogDirMemory.install(read: store.meta, write: store.setMeta);
     if (_isDesktopNative) {
+      imagePreview.installBoundsMemory(read: store.meta, write: store.setMeta);
       activeWindowSession =
           await WindowSession.init(read: store.meta, write: store.setMeta);
     }

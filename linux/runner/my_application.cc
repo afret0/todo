@@ -33,6 +33,86 @@ static GtkWindow* find_preview_window(GtkWindow* main_window) {
   return found;
 }
 
+static gboolean preview_on_x11() {
+#ifdef GDK_WINDOWING_X11
+  return GDK_IS_X11_DISPLAY(gdk_display_get_default());
+#else
+  return FALSE;
+#endif
+}
+
+static void report_preview_bounds(GtkWindow* preview) {
+  if (!preview_on_x11() ||
+      !gtk_widget_get_realized(GTK_WIDGET(preview)) ||
+      !gtk_widget_get_visible(GTK_WIDGET(preview))) {
+    return;
+  }
+  FlMethodChannel* channel = FL_METHOD_CHANNEL(
+      g_object_get_data(G_OBJECT(preview), "todo-bounds-channel"));
+  if (channel == nullptr) {
+    return;
+  }
+  gint x = 0, y = 0, width = 0, height = 0;
+  gtk_window_get_position(preview, &x, &y);
+  gtk_window_get_size(preview, &width, &height);
+  g_autoptr(FlValue) bounds = fl_value_new_map();
+  fl_value_set_string_take(bounds, "x", fl_value_new_int(x));
+  fl_value_set_string_take(bounds, "y", fl_value_new_int(y));
+  fl_value_set_string_take(bounds, "width", fl_value_new_int(width));
+  fl_value_set_string_take(bounds, "height", fl_value_new_int(height));
+  fl_method_channel_invoke_method(channel, "bounds", bounds, nullptr, nullptr,
+                                  nullptr);
+}
+
+static gboolean preview_bounds_timeout_cb(gpointer data) {
+  GtkWindow* preview = GTK_WINDOW(data);
+  g_object_set_data(G_OBJECT(preview), "todo-bounds-timeout",
+                    GUINT_TO_POINTER(0));
+  report_preview_bounds(preview);
+  return G_SOURCE_REMOVE;
+}
+
+static gboolean preview_configure_event_cb(GtkWidget* widget,
+                                           GdkEventConfigure*,
+                                           gpointer) {
+  guint timeout_id = GPOINTER_TO_UINT(
+      g_object_get_data(G_OBJECT(widget), "todo-bounds-timeout"));
+  if (timeout_id != 0) {
+    g_source_remove(timeout_id);
+  }
+  timeout_id = g_timeout_add(500, preview_bounds_timeout_cb, widget);
+  g_object_set_data(G_OBJECT(widget), "todo-bounds-timeout",
+                    GUINT_TO_POINTER(timeout_id));
+  return FALSE;
+}
+
+static gboolean preview_delete_event_cb(GtkWidget* widget, GdkEvent*,
+                                        gpointer) {
+  report_preview_bounds(GTK_WINDOW(widget));
+  return FALSE;
+}
+
+static void preview_destroy_cb(GtkWidget* widget, gpointer) {
+  guint timeout_id = GPOINTER_TO_UINT(
+      g_object_get_data(G_OBJECT(widget), "todo-bounds-timeout"));
+  if (timeout_id != 0) {
+    g_source_remove(timeout_id);
+  }
+}
+
+static void track_preview_bounds(GtkWindow* preview, FlMethodChannel* channel) {
+  if (g_object_get_data(G_OBJECT(preview), "todo-bounds-channel") != nullptr) {
+    return;
+  }
+  g_object_set_data_full(G_OBJECT(preview), "todo-bounds-channel",
+                         g_object_ref(channel), g_object_unref);
+  g_signal_connect(preview, "configure-event",
+                   G_CALLBACK(preview_configure_event_cb), nullptr);
+  g_signal_connect(preview, "delete-event",
+                   G_CALLBACK(preview_delete_event_cb), nullptr);
+  g_signal_connect(preview, "destroy", G_CALLBACK(preview_destroy_cb), nullptr);
+}
+
 static void preview_method_call_cb(FlMethodChannel* channel,
                                    FlMethodCall* method_call,
                                    gpointer user_data) {
@@ -62,13 +142,25 @@ static void preview_method_call_cb(FlMethodChannel* channel,
           height = static_cast<gint>(fl_value_get_int(height_value));
         }
         gtk_window_resize(preview, width, height);
-        gtk_window_set_position(preview, GTK_WIN_POS_CENTER);
+        FlValue* x_value = fl_value_lookup_string(args, "x");
+        FlValue* y_value = fl_value_lookup_string(args, "y");
+        if (x_value != nullptr && y_value != nullptr &&
+            fl_value_get_type(x_value) == FL_VALUE_TYPE_INT &&
+            fl_value_get_type(y_value) == FL_VALUE_TYPE_INT &&
+            preview_on_x11()) {
+          gtk_window_move(preview, fl_value_get_int(x_value),
+                          fl_value_get_int(y_value));
+        } else {
+          gtk_window_set_position(preview, GTK_WIN_POS_CENTER);
+        }
+        track_preview_bounds(preview, channel);
       }
     }
     response = FL_METHOD_RESPONSE(
         fl_method_success_response_new(fl_value_new_null()));
   } else if (g_strcmp0(method, "close") == 0) {
     if (preview != nullptr) {
+      report_preview_bounds(preview);
       gtk_window_close(preview);
     }
     response = FL_METHOD_RESPONSE(

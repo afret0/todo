@@ -17,6 +17,8 @@ class FlutterWindow : public Win32Window {
   explicit FlutterWindow(const flutter::DartProject& project);
   virtual ~FlutterWindow();
 
+  void OnPreviewWinEvent(HWND hwnd, DWORD event);
+
  protected:
   // Win32Window:
   bool OnCreate() override;
@@ -35,9 +37,13 @@ class FlutterWindow : public Win32Window {
       preview_channel_;
 
   HWND preview_hwnd_ = nullptr;
+  HWINEVENTHOOK preview_move_hook_ = nullptr;
+  HWINEVENTHOOK preview_exit_hook_ = nullptr;
 
   HWND FindPreviewHwnd();
   void ConfigurePreviewWindow(const flutter::EncodableMap& args);
+  void ReportPreviewBounds();
+  void SchedulePreviewBoundsReport();
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

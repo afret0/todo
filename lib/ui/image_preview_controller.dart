@@ -13,6 +13,65 @@ import 'preview_popup.dart';
 const double kImagePreviewMinWidth = 320;
 const double kImagePreviewMinHeight = 240;
 const double kImagePreviewDefaultFraction = 0.75;
+const String previewBoundsKey = 'uiPreviewBounds';
+
+typedef PreviewMetaRead = Future<String?> Function(String key);
+typedef PreviewMetaWrite = Future<void> Function(String key, String value);
+
+class PreviewBounds {
+  const PreviewBounds({
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+  });
+
+  final double x;
+  final double y;
+  final double width;
+  final double height;
+
+  Size get size => Size(width, height);
+
+  static double? _finiteNum(Object? value) =>
+      value is num ? value.toDouble() : null;
+
+  static PreviewBounds? fromMap(Map? map) {
+    if (map == null) return null;
+    final x = _finiteNum(map['x']);
+    final y = _finiteNum(map['y']);
+    final width = _finiteNum(map['width']);
+    final height = _finiteNum(map['height']);
+    if (x == null ||
+        y == null ||
+        width == null ||
+        height == null ||
+        !x.isFinite ||
+        !y.isFinite ||
+        !width.isFinite ||
+        !height.isFinite ||
+        width < kImagePreviewMinWidth ||
+        height < kImagePreviewMinHeight) {
+      return null;
+    }
+    return PreviewBounds(x: x, y: y, width: width, height: height);
+  }
+
+  static PreviewBounds? decode(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    Object? parsed;
+    try {
+      parsed = jsonDecode(raw);
+    } on FormatException {
+      return null;
+    }
+    if (parsed is! Map<String, dynamic>) return null;
+    return fromMap(parsed);
+  }
+
+  String encode() =>
+      jsonEncode({'x': x, 'y': y, 'width': width, 'height': height});
+}
 
 const MethodChannel previewNativeChannel = MethodChannel('todo/preview_window');
 const WindowMethodChannel previewControlChannel = WindowMethodChannel(
@@ -47,6 +106,7 @@ abstract class ImagePreviewTransport {
     String title, {
     int index = 0,
     int total = 1,
+    PreviewBounds? restore,
   });
   Future<void> close();
 }
@@ -64,6 +124,7 @@ class WebPreviewTransport implements ImagePreviewTransport {
     String title, {
     int index = 0,
     int total = 1,
+    PreviewBounds? restore,
   }) async {
     openWebPreviewPopup(
       bytes,
@@ -115,6 +176,7 @@ class NativePreviewTransport implements ImagePreviewTransport {
     String title, {
     int index = 0,
     int total = 1,
+    PreviewBounds? restore,
   }) async {
     _listenWindows();
     final current = _controller;
@@ -148,6 +210,8 @@ class NativePreviewTransport implements ImagePreviewTransport {
       'width': size.width.round(),
       'height': size.height.round(),
       'title': title,
+      if (restore != null) 'x': restore.x.round(),
+      if (restore != null) 'y': restore.y.round(),
     });
     await created.show();
   }
@@ -180,6 +244,12 @@ class ImagePreviewController {
   int _index = 0;
   Future<Uint8List> Function(AttachmentRow row)? _loadBytes;
   bool _controlInstalled = false;
+  bool _boundsHandlerInstalled = false;
+  PreviewMetaRead? _readMeta;
+  PreviewMetaWrite? _writeMeta;
+  String? _lastSavedBounds;
+  bool _savingBounds = false;
+  String? _pendingBounds;
 
   static ImagePreviewTransport _defaultTransport() =>
       kIsWeb ? WebPreviewTransport() : NativePreviewTransport();
@@ -187,6 +257,78 @@ class ImagePreviewController {
   ImagePreviewTransport get _transportOrNew => _transport ??= _transportFactory();
 
   bool get isOpen => _transport?.isOpen ?? false;
+
+  void installBoundsMemory({
+    required PreviewMetaRead read,
+    required PreviewMetaWrite write,
+  }) {
+    _readMeta = read;
+    _writeMeta = write;
+    if (_boundsHandlerInstalled || kIsWeb) {
+      return;
+    }
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.macOS:
+      case TargetPlatform.windows:
+      case TargetPlatform.linux:
+        _boundsHandlerInstalled = true;
+        previewNativeChannel.setMethodCallHandler((call) async {
+          if (call.method == 'bounds') {
+            await _saveBounds(PreviewBounds.fromMap(call.arguments as Map?));
+          }
+          return null;
+        });
+      default:
+        break;
+    }
+  }
+
+  Future<void> _saveBounds(PreviewBounds? bounds) async {
+    final write = _writeMeta;
+    if (bounds == null || write == null) {
+      return;
+    }
+    final encoded = bounds.encode();
+    if (encoded == _lastSavedBounds || encoded == _pendingBounds) {
+      return;
+    }
+    if (_savingBounds) {
+      _pendingBounds = encoded;
+      return;
+    }
+    _savingBounds = true;
+    try {
+      await write(previewBoundsKey, encoded);
+      _lastSavedBounds = encoded;
+    } catch (err) {
+      logError('fail, 写预览窗尺寸位置失败, bounds: $encoded, err: $err');
+    } finally {
+      _savingBounds = false;
+    }
+    final pending = _pendingBounds;
+    _pendingBounds = null;
+    if (pending != null && pending != _lastSavedBounds) {
+      await _saveBounds(PreviewBounds.decode(pending));
+    }
+  }
+
+  Future<PreviewBounds?> _restoreBounds() async {
+    final read = _readMeta;
+    if (read == null) {
+      return null;
+    }
+    try {
+      final raw = await read(previewBoundsKey);
+      final bounds = PreviewBounds.decode(raw);
+      if (raw != null && raw.isNotEmpty && bounds == null) {
+        logInfo('skip, 已存预览窗尺寸位置非法回默认, raw: $raw');
+      }
+      return bounds;
+    } catch (err) {
+      logError('fail, 读预览窗尺寸位置失败回默认, err: $err');
+      return null;
+    }
+  }
 
   void installControlChannel() {
     if (_controlInstalled || kIsWeb) {
@@ -223,8 +365,12 @@ class ImagePreviewController {
       logInfo('skip, 画廊为空不打开预览窗');
       return;
     }
-    _navSeq++;
-    final size = imagePreviewDefaultSize(viewport);
+    final seq = ++_navSeq;
+    final restore = await _restoreBounds();
+    if (seq != _navSeq) {
+      return;
+    }
+    final size = restore?.size ?? imagePreviewDefaultSize(viewport);
     _memory = size;
     _gallery = images;
     _loadBytes = loadBytes;
@@ -239,6 +385,7 @@ class ImagePreviewController {
       images[_index].name,
       index: _index,
       total: images.length,
+      restore: restore,
     );
   }
 
@@ -284,6 +431,10 @@ class ImagePreviewController {
     _gallery = [];
     _index = 0;
     _navSeq++;
+    _readMeta = null;
+    _writeMeta = null;
+    _lastSavedBounds = null;
+    _pendingBounds = null;
     if (transport != null && transport.isOpen) {
       unawaited(transport.close());
     }

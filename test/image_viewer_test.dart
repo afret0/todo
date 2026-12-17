@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,14 +32,16 @@ class FakeTransport implements ImagePreviewTransport {
   final List<(Uint8List, Size, String, int, int)> opens = [];
   bool opened = false;
   int closeCount = 0;
+  PreviewBounds? lastRestore;
 
   @override
   bool get isOpen => opened;
 
   @override
   Future<void> open(Uint8List bytes, Size size, String title,
-      {int index = 0, int total = 1}) async {
+      {int index = 0, int total = 1, PreviewBounds? restore}) async {
     opens.add((bytes, size, title, index, total));
+    lastRestore = restore;
     opened = true;
   }
 
@@ -153,6 +156,134 @@ void main() {
       await controller.open([], 0, pngBytes, viewport, loadBytes: load);
       expect(transport.opens, isEmpty);
       expect(controller.isOpen, isFalse);
+    });
+  });
+
+  group('预览窗位置尺寸记忆', () {
+    late FakeTransport transport;
+    late ImagePreviewController controller;
+    final images = [row('a1', '一.png')];
+    final writes = <(String, String)>[];
+    String? saved;
+
+    setUp(() {
+      transport = FakeTransport();
+      controller = ImagePreviewController(transportFactory: () => transport);
+      writes.clear();
+      saved = null;
+    });
+
+    Future<Uint8List> load(AttachmentRow r) async => pngBytes;
+
+    test('decode 合法往返, 脏数据/缺字段/低于最小回 null', () {
+      const bounds =
+          PreviewBounds(x: 100, y: 200, width: 800, height: 600);
+      final decoded = PreviewBounds.decode(bounds.encode());
+      expect(decoded, isNotNull);
+      expect(decoded!.x, 100);
+      expect(decoded.y, 200);
+      expect(decoded.size, const Size(800, 600));
+      expect(PreviewBounds.decode(null), isNull);
+      expect(PreviewBounds.decode(''), isNull);
+      expect(PreviewBounds.decode('{bad'), isNull);
+      expect(PreviewBounds.decode('{"x":0,"y":0,"width":800}'), isNull);
+      expect(
+          PreviewBounds.decode(
+              '{"x":0,"y":0,"width":${kImagePreviewMinWidth - 1},"height":600}'),
+          isNull);
+      expect(
+          PreviewBounds.decode(
+              '{"x":"a","y":0,"width":800,"height":600}'),
+          isNull);
+    });
+
+    test('有已存位置尺寸: 打开按已存恢复并传给传输层', () async {
+      saved = const PreviewBounds(x: 30, y: 40, width: 900, height: 700)
+          .encode();
+      controller.installBoundsMemory(
+          read: (key) async => key == previewBoundsKey ? saved : null,
+          write: (key, value) async => writes.add((key, value)));
+      await controller.open(images, 0, pngBytes, viewport, loadBytes: load);
+      expect(transport.opens.single.$2, const Size(900, 700));
+      expect(transport.lastRestore, isNotNull);
+      expect(transport.lastRestore!.x, 30);
+      expect(transport.lastRestore!.y, 40);
+    });
+
+    test('无已存或已存非法: 回默认 3/4 居中不传位置', () async {
+      controller.installBoundsMemory(
+          read: (key) async => saved,
+          write: (key, value) async => writes.add((key, value)));
+      await controller.open(images, 0, pngBytes, viewport, loadBytes: load);
+      expect(transport.opens.single.$2, const Size(1050, 675));
+      expect(transport.lastRestore, isNull);
+
+      saved = '{bad';
+      await controller.open(images, 0, pngBytes, viewport, loadBytes: load);
+      expect(transport.opens.last.$2, const Size(1050, 675));
+      expect(transport.lastRestore, isNull);
+    });
+
+    test('读记忆抛错回默认不影响打开', () async {
+      controller.installBoundsMemory(
+          read: (key) async => throw StateError('boom'),
+          write: (key, value) async => writes.add((key, value)));
+      await controller.open(images, 0, pngBytes, viewport, loadBytes: load);
+      expect(transport.isOpen, isTrue);
+      expect(transport.lastRestore, isNull);
+    });
+
+    test('reset 清记忆钩子, 再打开回默认', () async {
+      saved = const PreviewBounds(x: 30, y: 40, width: 900, height: 700)
+          .encode();
+      controller.installBoundsMemory(
+          read: (key) async => saved,
+          write: (key, value) async => writes.add((key, value)));
+      await controller.open(images, 0, pngBytes, viewport, loadBytes: load);
+      controller.reset();
+      await controller.open(images, 0, pngBytes, viewport, loadBytes: load);
+      expect(transport.opens.last.$2, const Size(1050, 675));
+      expect(transport.lastRestore, isNull);
+    });
+
+    test('原生 bounds 上报落库, 同值去重, 新值覆盖', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final previous = debugDefaultTargetPlatformOverride;
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      try {
+        controller.installBoundsMemory(
+            read: (key) async => saved,
+            write: (key, value) async => writes.add((key, value)));
+        Future<void> push(double x) =>
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+                .handlePlatformMessage(
+                    previewNativeChannel.name,
+                    const StandardMethodCodec().encodeMethodCall(MethodCall(
+                        'bounds',
+                        <String, Object>{
+                          'x': x,
+                          'y': 40,
+                          'width': 900,
+                          'height': 700,
+                        })),
+                    (_) {});
+        await push(30);
+        await Future<void>.delayed(Duration.zero);
+        expect(writes, hasLength(1));
+        expect(writes.single.$1, previewBoundsKey);
+        expect(PreviewBounds.decode(writes.single.$2)!.x, 30);
+
+        await push(30);
+        await Future<void>.delayed(Duration.zero);
+        expect(writes, hasLength(1));
+
+        await push(55);
+        await Future<void>.delayed(Duration.zero);
+        expect(writes, hasLength(2));
+        expect(PreviewBounds.decode(writes.last.$2)!.x, 55);
+      } finally {
+        debugDefaultTargetPlatformOverride = previous;
+      }
     });
   });
 

@@ -7,6 +7,23 @@
 
 #include "flutter/generated_plugin_registrant.h"
 
+namespace {
+
+constexpr UINT_PTR kPreviewBoundsTimerId = 0x70D0;
+FlutterWindow* g_preview_host = nullptr;
+
+void CALLBACK PreviewWinEventCallback(HWINEVENTHOOK hook, DWORD event,
+                                      HWND hwnd, LONG id_object,
+                                      LONG id_child, DWORD event_thread,
+                                      DWORD event_time) {
+  if (!g_preview_host || id_object != OBJID_WINDOW || id_child != CHILDID_SELF) {
+    return;
+  }
+  g_preview_host->OnPreviewWinEvent(hwnd, event);
+}
+
+}  // namespace
+
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
 
@@ -53,6 +70,7 @@ bool FlutterWindow::OnCreate() {
             target = FindPreviewHwnd();
           }
           if (target) {
+            ReportPreviewBounds();
             PostMessage(target, WM_CLOSE, 0, 0);
           }
           preview_hwnd_ = nullptr;
@@ -71,10 +89,28 @@ bool FlutterWindow::OnCreate() {
   // window is shown. It is a no-op if the first frame hasn't completed yet.
   flutter_controller_->ForceRedraw();
 
+  g_preview_host = this;
+  preview_move_hook_ = SetWinEventHook(
+      EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, nullptr,
+      PreviewWinEventCallback, GetCurrentProcessId(), 0, WINEVENT_OUTOFCONTEXT);
+  preview_exit_hook_ = SetWinEventHook(
+      EVENT_SYSTEM_MOVESIZEEXIT, EVENT_SYSTEM_MOVESIZEEXIT, nullptr,
+      PreviewWinEventCallback, GetCurrentProcessId(), 0, WINEVENT_OUTOFCONTEXT);
+
   return true;
 }
 
 void FlutterWindow::OnDestroy() {
+  if (preview_move_hook_) {
+    UnhookWinEvent(preview_move_hook_);
+    preview_move_hook_ = nullptr;
+  }
+  if (preview_exit_hook_) {
+    UnhookWinEvent(preview_exit_hook_);
+    preview_exit_hook_ = nullptr;
+  }
+  KillTimer(GetHandle(), kPreviewBoundsTimerId);
+  g_preview_host = nullptr;
   preview_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -100,6 +136,13 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   switch (message) {
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
+      break;
+    case WM_TIMER:
+      if (wparam == kPreviewBoundsTimerId) {
+        KillTimer(hwnd, kPreviewBoundsTimerId);
+        ReportPreviewBounds();
+        return 0;
+      }
       break;
   }
 
@@ -174,10 +217,61 @@ void FlutterWindow::ConfigurePreviewWindow(const flutter::EncodableMap& args) {
   }
   int width = PreviewIntArg(args, "width", 640);
   int height = PreviewIntArg(args, "height", 480);
+  auto x_it = args.find(flutter::EncodableValue("x"));
+  auto y_it = args.find(flutter::EncodableValue("y"));
+  if (x_it != args.end() && y_it != args.end()) {
+    int x = PreviewIntArg(args, "x", 0);
+    int y = PreviewIntArg(args, "y", 0);
+    RECT restored{x, y, x + width, y + height};
+    if (MonitorFromRect(&restored, MONITOR_DEFAULTTONULL) != nullptr) {
+      SetWindowPos(hwnd, nullptr, x, y, width, height,
+                   SWP_NOZORDER | SWP_NOACTIVATE);
+      return;
+    }
+  }
   RECT work{0, 0, 1280, 800};
   SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
   int x = work.left + ((work.right - work.left) - width) / 2;
   int y = work.top + ((work.bottom - work.top) - height) / 2;
   SetWindowPos(hwnd, nullptr, x, y, width, height,
                SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+void FlutterWindow::OnPreviewWinEvent(HWND hwnd, DWORD event) {
+  if (!preview_hwnd_ || hwnd != preview_hwnd_) {
+    return;
+  }
+  if (event == EVENT_SYSTEM_MOVESIZEEXIT) {
+    KillTimer(GetHandle(), kPreviewBoundsTimerId);
+    ReportPreviewBounds();
+    return;
+  }
+  SchedulePreviewBoundsReport();
+}
+
+void FlutterWindow::SchedulePreviewBoundsReport() {
+  SetTimer(GetHandle(), kPreviewBoundsTimerId, 500, nullptr);
+}
+
+void FlutterWindow::ReportPreviewBounds() {
+  HWND hwnd = preview_hwnd_;
+  if (!hwnd || !IsWindow(hwnd) || !IsWindowVisible(hwnd)) {
+    return;
+  }
+  RECT rect{};
+  if (!GetWindowRect(hwnd, &rect)) {
+    return;
+  }
+  flutter::EncodableMap bounds{
+      {flutter::EncodableValue("x"), flutter::EncodableValue(rect.left)},
+      {flutter::EncodableValue("y"), flutter::EncodableValue(rect.top)},
+      {flutter::EncodableValue("width"),
+       flutter::EncodableValue(rect.right - rect.left)},
+      {flutter::EncodableValue("height"),
+       flutter::EncodableValue(rect.bottom - rect.top)},
+  };
+  if (preview_channel_) {
+    preview_channel_->InvokeMethod(
+        "bounds", std::make_unique<flutter::EncodableValue>(bounds));
+  }
 }
