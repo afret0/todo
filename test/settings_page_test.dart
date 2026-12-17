@@ -106,13 +106,20 @@ void main() {
     await cleanup(tester);
   });
 
-  testWidgets('字号选择落库', (tester) async {
+  testWidgets('字号滑条松手才落库', (tester) async {
     await pumpSettings(tester);
     expect(find.text('字号'), findsOneWidget);
     expect(find.text('100%'), findsOneWidget);
     await tester.tap(find.text('选择…').at(4));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('120%'));
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    expect(slider.value, 100);
+    expect(slider.max, AppState.fontScaleMax.toDouble());
+    expect(find.byType(Slider), findsOneWidget);
+    slider.onChanged!(120);
+    await tester.pump();
+    expect(store.metas[uiFontScaleSettingKey], isNull);
+    slider.onChangeEnd!(120);
     await tester.pumpAndSettle();
     expect(appState.fontScale, 120);
     expect(store.metas[uiFontScaleSettingKey], '120');

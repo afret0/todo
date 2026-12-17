@@ -273,47 +273,48 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _pickFontScale() async {
-    final picked = await showDialog<int>(
+    var value = app.fontScale.toDouble();
+    await showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('字号'),
-        content: SizedBox(
-          width: 380,
-          child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const Padding(
-                padding: EdgeInsets.only(bottom: TSpacing.sm),
-                child: Text('整个界面文字等比缩放，100% 为标准大小',
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final theme = Theme.of(context);
+          final baseSize =
+              theme.textTheme.bodyMedium!.fontSize! / (app.fontScale / 100);
+          return AlertDialog(
+            title: const Text('字号'),
+            content: SizedBox(
+              width: 380,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Text('整个界面文字等比缩放，100% 为标准大小',
                     style: TextStyle(fontSize: 12)),
+                const SizedBox(height: TSpacing.md),
+                Text('${value.round()}%',
+                    style: theme.textTheme.titleLarge
+                        ?.copyWith(fontWeight: FontWeight.w600)),
+                Slider(
+                  value: value,
+                  min: AppState.fontScaleMin.toDouble(),
+                  max: AppState.fontScaleMax.toDouble(),
+                  divisions: (AppState.fontScaleMax - AppState.fontScaleMin) ~/
+                      AppState.fontScaleStep,
+                  label: '${value.round()}%',
+                  onChanged: (v) => setDialogState(() => value = v),
+                  onChangeEnd: (v) => app.setFontScale(v.round()),
+                ),
+                Text('任务 Todo 0123',
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(fontSize: baseSize * value / 100)),
+              ]),
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('完成'),
               ),
-              for (var n = AppState.fontScaleMin;
-                  n <= AppState.fontScaleMax;
-                  n += AppState.fontScaleStep)
-                _scaleOption(n),
-            ]),
-          ),
-        ),
-      ),
-    );
-    if (picked != null) {
-      await app.setFontScale(picked);
-    }
-  }
-
-  Widget _scaleOption(int n) {
-    final scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      mouseCursor: WidgetStateMouseCursor.clickable,
-      borderRadius: BorderRadius.circular(TRadius.sm),
-      onTap: () => Navigator.pop(context, n),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-            horizontal: TSpacing.sm, vertical: TSpacing.sm),
-        child: Row(children: [
-          Expanded(child: Text('$n%')),
-          if (app.fontScale == n)
-            Icon(Icons.check, size: 18, color: scheme.primary),
-        ]),
+            ],
+          );
+        },
       ),
     );
   }
