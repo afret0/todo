@@ -355,6 +355,68 @@ void main() {
     await tester.runAsync(() => db.close());
   });
 
+  testWidgets('任务卡左缘彩色圆角竖线随 id 固定且已完成同样带', (tester) async {
+    final db = AppDb(NativeDatabase.memory());
+    final store = DriftSyncStore(db);
+    final controller = SyncController(store: store);
+    final appState = AppState(store);
+    late TodoService service;
+    late String idA;
+    late String idB;
+    await tester.runAsync(() async {
+      await controller.init();
+      await appState.init();
+      service = TodoService(
+          db: db,
+          store: store,
+          deviceId: controller.deviceId!,
+          onChanged: controller.markLocalChanged);
+      await service.seedDefaultList();
+      await service.addTask(
+          listId: TodoService.defaultListId, title: '甲', myDay: true);
+      await service.addTask(
+          listId: TodoService.defaultListId, title: '乙', myDay: true);
+      final rows = await db.select(db.task).get();
+      idA = rows.firstWhere((r) => r.title == '甲').id;
+      idB = rows.firstWhere((r) => r.title == '乙').id;
+      await service.toggleComplete(rows.firstWhere((r) => r.title == '乙'));
+    });
+    await tester.pumpWidget(TodoApp(
+        controller: controller, service: service, appState: appState));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+
+    void expectStrip(String title, String id) {
+      final card = find
+          .ancestor(of: find.text(title), matching: find.byType(Card))
+          .first;
+      final strip = find
+          .descendant(
+              of: find
+                  .descendant(of: card, matching: find.byType(Positioned))
+                  .first,
+              matching: find.byType(DecoratedBox))
+          .first;
+      final decoration =
+          tester.widget<DecoratedBox>(strip).decoration as BoxDecoration;
+      expect(decoration.color, taskAccentColor(id, dark: true));
+      expect(decoration.borderRadius, BorderRadius.circular(1.5));
+      expect(tester.getSize(strip).width, TLayout.taskAccentWidth);
+    }
+
+    expectStrip('甲', idA);
+    await tester.tap(find.textContaining('已完成'));
+    await tester.pump();
+    await tester.pump();
+    expectStrip('乙', idB);
+
+    controller.dispose();
+    appState.dispose();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(() => db.close());
+  });
+
   testWidgets('重启恢复上次打开的视图', (tester) async {
     tester.view.physicalSize = const Size(1400, 900);
     tester.view.devicePixelRatio = 1.0;

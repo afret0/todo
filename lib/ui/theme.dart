@@ -20,6 +20,7 @@ class TLayout {
   static const double wideBreakpoint = 900;
   static const double rowMinHeight = 56;
   static const double taskThumbSize = 40;
+  static const double taskAccentWidth = 3;
   static const double formWidth = 480;
 }
 
@@ -195,4 +196,14 @@ ThemeData buildTodoTheme({bool dark = true}) {
       contentTextStyle: TextStyle(color: scheme.onSurface),
     ),
   );
+}
+
+Color taskAccentColor(String id, {required bool dark}) {
+  var hash = 0x811c9dc5;
+  for (final unit in id.codeUnits) {
+    hash ^= unit;
+    hash = (hash * 0x01000193) & 0xFFFFFFFF;
+  }
+  return HSVColor.fromAHSV(1, (hash % 12) * 30.0, 0.7, dark ? 0.9 : 0.62)
+      .toColor();
 }

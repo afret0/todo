@@ -929,85 +929,89 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         mouseCursor: WidgetStateMouseCursor.clickable,
         borderRadius: BorderRadius.circular(TRadius.md),
         onTap: () => _openDetail(t.id),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-              horizontal: TSpacing.sm, vertical: TSpacing.xs),
-          child: Row(children: [
-            IconButton(
-              tooltip: '',
-              visualDensity: VisualDensity.compact,
-              onPressed: () => service.toggleComplete(t),
-              icon: Icon(
-                  completed ? Icons.check_circle : Icons.circle_outlined,
-                  color:
-                      completed ? scheme.primary : scheme.onSurfaceVariant),
-            ),
-            Expanded(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(t.title,
-                        maxLines: widget.appState.taskTitleLines,
-                        overflow: TextOverflow.ellipsis,
-                        style: completed
-                            ? TextStyle(
-                                decoration: TextDecoration.lineThrough,
-                                color: scheme.onSurfaceVariant)
-                            : null),
-                    if (showChips)
-                      Padding(
-                        padding: const EdgeInsets.only(top: TSpacing.xs),
-                        child: Wrap(
-                            spacing: TSpacing.sm,
-                            runSpacing: TSpacing.xs,
-                            children: [
-                              if (listLabel != null)
-                                _chip(Icons.format_list_bulleted, listLabel),
-                              if (t.dueAt != null)
-                                _chip(Icons.event_outlined, fmtDay(t.dueAt!)),
-                              if (t.remindAt != null)
-                                _chip(Icons.notifications_outlined,
-                                    fmtDateTime(t.remindAt!)),
-                              if (t.repeatRule != null)
-                                _chip(Icons.repeat, '重复'),
-                              if (t.myDayOn == service.todayMs)
-                                _chip(Icons.wb_sunny_outlined, '我的一天'),
-                            ]),
-                      ),
-                  ]),
-            ),
-            if (images.isNotEmpty)
-              _TaskThumb(
-                key: ValueKey('task-thumb-${t.id}'),
-                attachment: images.first,
-                count: images.length,
-                canLoad: _cachedHashes.contains(images.first.blobHash) ||
-                    widget.controller.configured,
-                loadBytes: () =>
-                    widget.controller.ensureBlob(images.first.blobHash),
-                onTap: () => _openTaskImages(t),
+        child: _AccentStrip(
+          color: taskAccentColor(t.id,
+              dark: Theme.of(context).brightness == Brightness.dark),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+                horizontal: TSpacing.sm, vertical: TSpacing.xs),
+            child: Row(children: [
+              IconButton(
+                tooltip: '',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => service.toggleComplete(t),
+                icon: Icon(
+                    completed ? Icons.check_circle : Icons.circle_outlined,
+                    color:
+                        completed ? scheme.primary : scheme.onSurfaceVariant),
               ),
-            IconButton(
-              tooltip: '',
-              visualDensity: VisualDensity.compact,
-              onPressed: () => service.toggleImportant(t),
-              icon: Icon(t.important ? Icons.star : Icons.star_border,
-                  color:
-                      t.important ? scheme.primary : scheme.onSurfaceVariant),
-            ),
-            if (reorderIndex != null && !delayedDrag)
-              ReorderableDragStartListener(
-                index: reorderIndex,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  child: Padding(
-                    padding: const EdgeInsets.all(TSpacing.sm),
-                    child: Icon(Icons.drag_handle,
-                        size: 18, color: scheme.onSurfaceVariant),
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(t.title,
+                          maxLines: widget.appState.taskTitleLines,
+                          overflow: TextOverflow.ellipsis,
+                          style: completed
+                              ? TextStyle(
+                                  decoration: TextDecoration.lineThrough,
+                                  color: scheme.onSurfaceVariant)
+                              : null),
+                      if (showChips)
+                        Padding(
+                          padding: const EdgeInsets.only(top: TSpacing.xs),
+                          child: Wrap(
+                              spacing: TSpacing.sm,
+                              runSpacing: TSpacing.xs,
+                              children: [
+                                if (listLabel != null)
+                                  _chip(Icons.format_list_bulleted, listLabel),
+                                if (t.dueAt != null)
+                                  _chip(Icons.event_outlined, fmtDay(t.dueAt!)),
+                                if (t.remindAt != null)
+                                  _chip(Icons.notifications_outlined,
+                                      fmtDateTime(t.remindAt!)),
+                                if (t.repeatRule != null)
+                                  _chip(Icons.repeat, '重复'),
+                                if (t.myDayOn == service.todayMs)
+                                  _chip(Icons.wb_sunny_outlined, '我的一天'),
+                              ]),
+                        ),
+                    ]),
+              ),
+              if (images.isNotEmpty)
+                _TaskThumb(
+                  key: ValueKey('task-thumb-${t.id}'),
+                  attachment: images.first,
+                  count: images.length,
+                  canLoad: _cachedHashes.contains(images.first.blobHash) ||
+                      widget.controller.configured,
+                  loadBytes: () =>
+                      widget.controller.ensureBlob(images.first.blobHash),
+                  onTap: () => _openTaskImages(t),
+                ),
+              IconButton(
+                tooltip: '',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => service.toggleImportant(t),
+                icon: Icon(t.important ? Icons.star : Icons.star_border,
+                    color:
+                        t.important ? scheme.primary : scheme.onSurfaceVariant),
+              ),
+              if (reorderIndex != null && !delayedDrag)
+                ReorderableDragStartListener(
+                  index: reorderIndex,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    child: Padding(
+                      padding: const EdgeInsets.all(TSpacing.sm),
+                      child: Icon(Icons.drag_handle,
+                          size: 18, color: scheme.onSurfaceVariant),
+                    ),
                   ),
                 ),
-              ),
-          ]),
+            ]),
+          ),
         ),
       ),
     );
@@ -1420,6 +1424,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ),
       ),
     );
+  }
+}
+
+class _AccentStrip extends StatelessWidget {
+  const _AccentStrip({required this.color, required this.child});
+
+  final Color color;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(children: [
+      child,
+      Positioned(
+        left: 0,
+        top: 0,
+        bottom: 0,
+        width: TLayout.taskAccentWidth,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(TLayout.taskAccentWidth / 2),
+          ),
+        ),
+      ),
+    ]);
   }
 }
 
