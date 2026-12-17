@@ -93,6 +93,32 @@ void main() {
     await cleanup(tester);
   });
 
+  testWidgets('字体选择落库', (tester) async {
+    await pumpSettings(tester);
+    expect(find.text('字体'), findsOneWidget);
+    expect(find.text('默认黑体'), findsOneWidget);
+    await tester.tap(find.text('选择…').at(3));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('楷体'));
+    await tester.pumpAndSettle();
+    expect(appState.fontFamily, 'kai');
+    expect(store.metas[uiFontFamilySettingKey], 'kai');
+    await cleanup(tester);
+  });
+
+  testWidgets('字号选择落库', (tester) async {
+    await pumpSettings(tester);
+    expect(find.text('字号'), findsOneWidget);
+    expect(find.text('100%'), findsOneWidget);
+    await tester.tap(find.text('选择…').at(4));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('120%'));
+    await tester.pumpAndSettle();
+    expect(appState.fontScale, 120);
+    expect(store.metas[uiFontScaleSettingKey], '120');
+    await cleanup(tester);
+  });
+
   testWidgets('标题行数选择落库', (tester) async {
     await pumpSettings(tester);
     expect(find.text('标题最多行数'), findsOneWidget);

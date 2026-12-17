@@ -5,12 +5,15 @@ import 'package:flutter/foundation.dart';
 import '../core/app_log.dart';
 import '../data/bg_theme.dart';
 import '../sync/store.dart';
+import '../ui/theme.dart';
 
 const uiDarkSettingKey = 'uiDark';
 const uiViewSettingKey = 'uiView';
 const uiListIdSettingKey = 'uiListId';
 const uiTaskSortSettingKey = 'uiTaskSort';
 const uiTaskTitleLinesSettingKey = 'uiTaskTitleLines';
+const uiFontFamilySettingKey = 'uiFontFamily';
+const uiFontScaleSettingKey = 'uiFontScale';
 
 class AppState extends ChangeNotifier {
   AppState(this.store);
@@ -32,10 +35,18 @@ class AppState extends ChangeNotifier {
   static const taskTitleLinesMin = 1;
   static const taskTitleLinesMax = 10;
 
+  static const fontFamilyDefault = TFonts.system;
+  static const fontScaleDefault = 100;
+  static const fontScaleMin = 85;
+  static const fontScaleMax = 140;
+  static const fontScaleStep = 5;
+
   String view = openViewDefault;
   String? listId;
   String taskSort = taskSortManual;
   int taskTitleLines = taskTitleLinesDefault;
+  String fontFamily = fontFamilyDefault;
+  int fontScale = fontScaleDefault;
 
   bool dark = true;
   String themeId = shellBgRandom;
@@ -105,6 +116,26 @@ class AppState extends ChangeNotifier {
       } else {
         logInfo(
             'skip, 标题行数存量非法回退默认, raw: $savedTitleLines, fallback: $taskTitleLines');
+      }
+    }
+    final savedFontFamily = await store.meta(uiFontFamilySettingKey);
+    if (TFonts.presetIds.contains(savedFontFamily)) {
+      fontFamily = savedFontFamily!;
+    } else if (savedFontFamily != null) {
+      logInfo(
+          'skip, 字体存量非法回退默认, raw: $savedFontFamily, fallback: $fontFamily');
+    }
+    final savedFontScale = await store.meta(uiFontScaleSettingKey);
+    if (savedFontScale != null) {
+      final parsed = int.tryParse(savedFontScale);
+      if (parsed != null &&
+          parsed >= fontScaleMin &&
+          parsed <= fontScaleMax &&
+          (parsed - fontScaleMin) % fontScaleStep == 0) {
+        fontScale = parsed;
+      } else {
+        logInfo(
+            'skip, 字号存量非法回退默认, raw: $savedFontScale, fallback: $fontScale');
       }
     }
     if (themeId == shellBgRandom) {
@@ -181,6 +212,37 @@ class AppState extends ChangeNotifier {
     logInfo('done, 标题行数已更新, $taskTitleLines -> $value');
     taskTitleLines = value;
     await store.setMeta(uiTaskTitleLinesSettingKey, '$value');
+    notifyListeners();
+  }
+
+  Future<void> setFontFamily(String value) async {
+    if (!TFonts.presetIds.contains(value)) {
+      logInfo('skip, 未知字体标识不写入, fontFamily: $value');
+      return;
+    }
+    if (value == fontFamily) {
+      return;
+    }
+    logInfo('done, 字体已切换, $fontFamily -> $value');
+    fontFamily = value;
+    await store.setMeta(uiFontFamilySettingKey, value);
+    notifyListeners();
+  }
+
+  Future<void> setFontScale(int value) async {
+    if (value < fontScaleMin ||
+        value > fontScaleMax ||
+        (value - fontScaleMin) % fontScaleStep != 0) {
+      logInfo(
+          'skip, 字号越界或非步进值不写入, 判定: 需要 $fontScaleMin<=scale<=$fontScaleMax 且为 $fontScaleStep 的步进, scale: $value');
+      return;
+    }
+    if (value == fontScale) {
+      return;
+    }
+    logInfo('done, 字号已更新, $fontScale -> $value');
+    fontScale = value;
+    await store.setMeta(uiFontScaleSettingKey, '$value');
     notifyListeners();
   }
 

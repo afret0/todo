@@ -250,4 +250,48 @@ void main() {
     store.metas[uiTaskTitleLinesSettingKey] = '11';
     expect((await fresh()).taskTitleLines, AppState.taskTitleLinesDefault);
   });
+
+  test('字体缺省默认黑体, 切换落库重启保留', () async {
+    await app.init();
+    expect(app.fontFamily, AppState.fontFamilyDefault);
+    await app.setFontFamily('kai');
+    expect(store.metas[uiFontFamilySettingKey], 'kai');
+    expect((await fresh()).fontFamily, 'kai');
+    await app.setFontFamily('serif');
+    expect((await fresh()).fontFamily, 'serif');
+  });
+
+  test('未知字体不写入且非法存量回退默认', () async {
+    await app.init();
+    await app.setFontFamily('comic');
+    expect(app.fontFamily, AppState.fontFamilyDefault);
+    expect(store.metas[uiFontFamilySettingKey], isNull);
+    store.metas[uiFontFamilySettingKey] = 'bogus';
+    expect((await fresh()).fontFamily, AppState.fontFamilyDefault);
+  });
+
+  test('字号缺省100, 设置落库重启保留', () async {
+    await app.init();
+    expect(app.fontScale, AppState.fontScaleDefault);
+    await app.setFontScale(85);
+    expect(store.metas[uiFontScaleSettingKey], '85');
+    expect((await fresh()).fontScale, 85);
+    await app.setFontScale(140);
+    expect((await fresh()).fontScale, 140);
+    await app.setFontScale(120);
+    expect((await fresh()).fontScale, 120);
+  });
+
+  test('字号越界或非步进不写入且非法存量回退默认', () async {
+    await app.init();
+    await app.setFontScale(80);
+    await app.setFontScale(145);
+    await app.setFontScale(101);
+    expect(app.fontScale, AppState.fontScaleDefault);
+    expect(store.metas[uiFontScaleSettingKey], isNull);
+    store.metas[uiFontScaleSettingKey] = 'bogus';
+    expect((await fresh()).fontScale, AppState.fontScaleDefault);
+    store.metas[uiFontScaleSettingKey] = '141';
+    expect((await fresh()).fontScale, AppState.fontScaleDefault);
+  });
 }

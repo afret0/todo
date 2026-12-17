@@ -929,16 +929,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             t.repeatRule != null ||
             t.myDayOn == service.todayMs ||
             listLabel != null);
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final card = Card(
       key: ValueKey('task-${t.id}'),
-      color: scheme.surfaceContainerLow,
+      clipBehavior: Clip.antiAlias,
+      color: dark ? TColors.taskCardDark : scheme.surfaceContainerLow,
       child: InkWell(
         mouseCursor: WidgetStateMouseCursor.clickable,
         borderRadius: BorderRadius.circular(TRadius.md),
         onTap: () => _openDetail(t.id),
         child: _AccentStrip(
-          color: taskAccentColor(_accentRanks[t.id] ?? 0,
-              dark: Theme.of(context).brightness == Brightness.dark),
+          color: taskAccentColor(_accentRanks[t.id] ?? 0, dark: dark),
           child: Padding(
             padding: const EdgeInsets.symmetric(
                 horizontal: TSpacing.sm, vertical: TSpacing.xs),
@@ -963,7 +964,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                               ? TextStyle(
                                   decoration: TextDecoration.lineThrough,
                                   color: scheme.onSurfaceVariant)
-                              : null),
+                              : dark
+                                  ? const TextStyle(
+                                      color: TColors.inkStrongDark)
+                                  : null),
                       if (showChips)
                         Padding(
                           padding: const EdgeInsets.only(top: TSpacing.xs),

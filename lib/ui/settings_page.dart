@@ -216,9 +216,106 @@ class _SettingsPageState extends State<SettingsPage> {
       _pickerRow('背景主题', app.theme?.name ?? '不使用', _pickBgTheme),
       _pickerRow('背景范围', _scopeLabel(), _pickBgScope),
       _pickerRow('背景形状', _shapesLabel(), _pickBgShapes),
+      _pickerRow('字体', TFonts.label(app.fontFamily), _pickFontFamily),
+      _pickerRow('字号', '${app.fontScale}%', _pickFontScale),
       _pickerRow(
           '标题最多行数', '${app.taskTitleLines} 行', _pickTaskTitleLines),
     ]);
+  }
+
+  Future<void> _pickFontFamily() async {
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('字体'),
+        content: SizedBox(
+          width: 380,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final id in TFonts.presetIds) _fontOption(id),
+          ]),
+        ),
+      ),
+    );
+    if (picked != null) {
+      await app.setFontFamily(picked);
+    }
+  }
+
+  Widget _fontOption(String id) {
+    final scheme = Theme.of(context).colorScheme;
+    final chain = TFonts.chainOf(id);
+    return InkWell(
+      mouseCursor: WidgetStateMouseCursor.clickable,
+      borderRadius: BorderRadius.circular(TRadius.sm),
+      onTap: () => Navigator.pop(context, id),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+            horizontal: TSpacing.sm, vertical: TSpacing.sm),
+        child: Row(children: [
+          Expanded(
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(TFonts.label(id)),
+                  Text('任务 Todo 0123',
+                      style: TextStyle(
+                          fontFamily:
+                              id == TFonts.system ? null : chain.first,
+                          fontFamilyFallback: chain,
+                          color: scheme.onSurfaceVariant)),
+                ]),
+          ),
+          if (app.fontFamily == id)
+            Icon(Icons.check, size: 18, color: scheme.primary),
+        ]),
+      ),
+    );
+  }
+
+  Future<void> _pickFontScale() async {
+    final picked = await showDialog<int>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('字号'),
+        content: SizedBox(
+          width: 380,
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Padding(
+                padding: EdgeInsets.only(bottom: TSpacing.sm),
+                child: Text('整个界面文字等比缩放，100% 为标准大小',
+                    style: TextStyle(fontSize: 12)),
+              ),
+              for (var n = AppState.fontScaleMin;
+                  n <= AppState.fontScaleMax;
+                  n += AppState.fontScaleStep)
+                _scaleOption(n),
+            ]),
+          ),
+        ),
+      ),
+    );
+    if (picked != null) {
+      await app.setFontScale(picked);
+    }
+  }
+
+  Widget _scaleOption(int n) {
+    final scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      mouseCursor: WidgetStateMouseCursor.clickable,
+      borderRadius: BorderRadius.circular(TRadius.sm),
+      onTap: () => Navigator.pop(context, n),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+            horizontal: TSpacing.sm, vertical: TSpacing.sm),
+        child: Row(children: [
+          Expanded(child: Text('$n%')),
+          if (app.fontScale == n)
+            Icon(Icons.check, size: 18, color: scheme.primary),
+        ]),
+      ),
+    );
   }
 
   Future<void> _pickTaskTitleLines() async {

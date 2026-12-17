@@ -44,6 +44,61 @@ void main() {
     });
   }
 
+  test('暗色任务卡标题对卡底 ≥7 且卡底比背景更深', () {
+    expect(
+        contrastRatio(TColors.inkStrongDark, TColors.taskCardDark),
+        greaterThanOrEqualTo(7.0));
+    expect(contrastRatio(TColors.inkMutedDark, TColors.taskCardDark),
+        greaterThanOrEqualTo(4.5));
+    expect(TColors.taskCardDark.computeLuminance(),
+        lessThan(TColors.paperDark.computeLuminance()));
+  });
+
+  test('亮色任务卡标题对卡底 ≥7', () {
+    final scheme = buildTodoTheme(dark: false).colorScheme;
+    expect(contrastRatio(scheme.onSurface, scheme.surfaceContainerLow),
+        greaterThanOrEqualTo(7.0));
+  });
+
+  test('字号缩放按因子作用于几何字级', () {
+    final base = buildTodoTheme().typography.englishLike;
+    final scaled = buildTodoTheme(fontScale: 1.2).typography.englishLike;
+    expect(scaled.bodyMedium!.fontSize,
+        closeTo(base.bodyMedium!.fontSize! * 1.2, 0.01));
+    expect(scaled.titleMedium!.fontSize,
+        closeTo(base.titleMedium!.fontSize! * 1.2, 0.01));
+    expect(buildTodoTheme(fontScale: 1.2).textTheme.bodyMedium!.height, 1.7);
+  });
+
+  testWidgets('字号缩放经 Theme.of 合并后生效', (tester) async {
+    late ThemeData resolved;
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTodoTheme(dark: false, fontScale: 1.2),
+      home: Builder(builder: (context) {
+        resolved = Theme.of(context);
+        return const SizedBox.shrink();
+      }),
+    ));
+    final baseSize =
+        buildTodoTheme(dark: false).typography.englishLike.bodyMedium!.fontSize!;
+    expect(resolved.textTheme.bodyMedium!.fontSize, closeTo(baseSize * 1.2, 0.01));
+    expect(resolved.textTheme.bodyMedium!.height, 1.7);
+  });
+
+  test('字体预设切换族与回退链, 默认黑体不改既有族', () {
+    final base = buildTodoTheme();
+    final serif = buildTodoTheme(fontFamily: TFonts.serif);
+    final kai = buildTodoTheme(fontFamily: TFonts.kai);
+    expect(serif.textTheme.bodyMedium!.fontFamily, 'Georgia');
+    expect(serif.textTheme.bodyMedium!.fontFamilyFallback,
+        contains('Songti SC'));
+    expect(kai.textTheme.bodyMedium!.fontFamily, 'Kaiti SC');
+    expect(kai.textTheme.bodyMedium!.fontFamilyFallback,
+        contains('PingFang SC'));
+    expect(base.textTheme.bodyMedium!.fontFamily,
+        buildTodoTheme(fontFamily: TFonts.system).textTheme.bodyMedium!.fontFamily);
+  });
+
   test('readableOn 不达标时向黑白二分到达标', () {
     const bg = Color(0xFF111113);
     final fixed = readableOn(const Color(0xFF333333), bg);

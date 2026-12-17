@@ -285,11 +285,7 @@ void main() {
     expect(find.byType(ShellBackground), findsOneWidget);
     final cardFinder = find.byType(Card).first;
     final card = tester.widget<Card>(cardFinder);
-    expect(
-        card.color,
-        Theme.of(tester.element(cardFinder))
-            .colorScheme
-            .surfaceContainerLow);
+    expect(card.color, TColors.taskCardDark);
     expect(card.margin, isNull);
 
     controller.dispose();
@@ -376,6 +372,7 @@ void main() {
       await service.seedDefaultList();
       await service.addTask(
           listId: TodoService.defaultListId, title: '甲', myDay: true);
+      await Future<void>.delayed(const Duration(milliseconds: 2));
       await service.addTask(
           listId: TodoService.defaultListId, title: '乙', myDay: true);
       final rows = await db.select(db.task).get();
@@ -391,6 +388,9 @@ void main() {
       final card = find
           .ancestor(of: find.text(title), matching: find.byType(Card))
           .first;
+      final cardWidget = tester.widget<Card>(card);
+      expect(cardWidget.clipBehavior, Clip.antiAlias);
+      expect(cardWidget.color, TColors.taskCardDark);
       final strip = find
           .descendant(
               of: find

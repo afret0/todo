@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 class TSpacing {
@@ -42,6 +43,8 @@ class TColors {
   static const accentDark = Color(0xFF5EC9BC);
   static const onAccentDark = Color(0xFF10201D);
   static const dangerDark = Color(0xFFF87171);
+  static const taskCardDark = Color(0xFF0E0E11);
+  static const inkStrongDark = Color(0xFFEFEDE6);
 
   static const paperLight = Color(0xFFF6F4F0);
   static const surfaceLight = Color(0xFFFDFCFA);
@@ -92,7 +95,44 @@ const List<String> cjkFallback = [
   'sans-serif',
 ];
 
-ThemeData buildTodoTheme({bool dark = true}) {
+class TFonts {
+  static const system = 'system';
+  static const serif = 'serif';
+  static const kai = 'kai';
+  static const presetIds = [system, serif, kai];
+
+  static String label(String id) => switch (id) {
+        serif => '宋体（衬线）',
+        kai => '楷体',
+        _ => '默认黑体',
+      };
+
+  static List<String> chainOf(String id) => switch (id) {
+        serif => const [
+            'Georgia',
+            'Times New Roman',
+            'Songti SC',
+            'STSong',
+            'SimSun',
+            'Noto Serif CJK SC',
+            'serif',
+          ],
+        kai => const [
+            'Kaiti SC',
+            'STKaiti',
+            'KaiTi',
+            'AR PL UKai CN',
+            'Noto Serif CJK SC',
+            ...cjkFallback,
+          ],
+        _ => cjkFallback,
+      };
+}
+
+ThemeData buildTodoTheme(
+    {bool dark = true,
+    String fontFamily = TFonts.system,
+    double fontScale = 1.0}) {
   final scheme = dark
       ? const ColorScheme(
           brightness: Brightness.dark,
@@ -138,15 +178,27 @@ ThemeData buildTodoTheme({bool dark = true}) {
           outline: TColors.strongLight,
           outlineVariant: TColors.hairlineLight,
         );
-  final base = ThemeData(colorScheme: scheme, useMaterial3: true);
-  final text = base.textTheme
-      .apply(fontFamilyFallback: cjkFallback)
-      .copyWith(
-        bodyMedium: base.textTheme.bodyMedium
-            ?.copyWith(height: 1.7, fontFamilyFallback: cjkFallback),
-        bodyLarge: base.textTheme.bodyLarge
-            ?.copyWith(height: 1.7, fontFamilyFallback: cjkFallback),
-      );
+  var typography = Typography.material2021(
+      platform: defaultTargetPlatform, colorScheme: scheme);
+  if (fontScale != 1.0) {
+    typography = typography.copyWith(
+      englishLike: typography.englishLike.apply(fontSizeFactor: fontScale),
+      dense: typography.dense.apply(fontSizeFactor: fontScale),
+      tall: typography.tall.apply(fontSizeFactor: fontScale),
+    );
+  }
+  final base =
+      ThemeData(colorScheme: scheme, useMaterial3: true, typography: typography);
+  final chain = TFonts.chainOf(fontFamily);
+  final customFamily = fontFamily == TFonts.serif || fontFamily == TFonts.kai;
+  final applied = base.textTheme.apply(
+    fontFamily: customFamily ? chain.first : null,
+    fontFamilyFallback: chain,
+  );
+  final text = applied.copyWith(
+    bodyMedium: applied.bodyMedium?.copyWith(height: 1.7),
+    bodyLarge: applied.bodyLarge?.copyWith(height: 1.7),
+  );
   return base.copyWith(
     textTheme: text,
     scaffoldBackgroundColor: scheme.surface,

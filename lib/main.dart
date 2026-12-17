@@ -91,8 +91,14 @@ class TodoApp extends StatelessWidget {
       builder: (context, _) => MaterialApp(
         title: 'Todo',
         debugShowCheckedModeBanner: false,
-        theme: buildTodoTheme(dark: false),
-        darkTheme: buildTodoTheme(dark: true),
+        theme: buildTodoTheme(
+            dark: false,
+            fontFamily: appState.fontFamily,
+            fontScale: appState.fontScale / 100),
+        darkTheme: buildTodoTheme(
+            dark: true,
+            fontFamily: appState.fontFamily,
+            fontScale: appState.fontScale / 100),
         themeMode: appState.dark ? ThemeMode.dark : ThemeMode.light,
         home: HomePage(
             controller: controller, service: service, appState: appState),
