@@ -6,6 +6,7 @@ import '../sync/store.dart';
 import '../update/update_checker.dart';
 import '../update/update_download.dart';
 import '../update/update_installer.dart';
+import 'format.dart';
 import 'theme.dart';
 
 Future<void> showUpdateDialog(BuildContext context,
@@ -33,6 +34,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
   bool _downloading = false;
   bool _cancelled = false;
   bool _installing = false;
+  String? _installingPath;
   int _received = 0;
   int _total = 0;
   String? _error;
@@ -63,12 +65,12 @@ class _UpdateDialogState extends State<UpdateDialog> {
     if (mounted && _silent.matches(widget.release)) setState(() {});
   }
 
-  String _mb(int bytes) => (bytes / 1048576).toStringAsFixed(1);
-
   Future<void> _install(String path) async {
+    setState(() => _installingPath = path);
     final install = UpdateDialog.installOverride ?? installUpdate;
     final result = await install(path);
     if (!mounted) return;
+    setState(() => _installingPath = null);
     if (result == 'need_permission') {
       setState(() {
         _downloading = false;
@@ -86,6 +88,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
     setState(() {
       _error = null;
       _installing = true;
+      _installingPath = null;
     });
     try {
       if (_hasSilent) {
@@ -118,7 +121,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
       setState(() {
         _downloading = false;
         _installing = false;
-        _error = _cancelled ? null : '更新失败，可稍后重试或打开下载页';
+        _error = _cancelled ? null : '更新失败，点立即更新重试，或打开下载页';
       });
     }
   }
@@ -148,17 +151,25 @@ class _UpdateDialogState extends State<UpdateDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('当前版本 $_current'),
-            if (total > 0) Text('更新包大小 ${_mb(total)} MB'),
+            if (total > 0) Text('更新包大小 ${fmtBytes(total)}'),
             if (downloading) ...[
               const SizedBox(height: TSpacing.md),
               LinearProgressIndicator(
                   value: total > 0 ? received / total : null),
               const SizedBox(height: TSpacing.sm),
-              Text('${_mb(received)} / ${_mb(total)} MB',
+              Text('${fmtBytes(received)} / ${fmtBytes(total)}',
                   style: Theme.of(context)
                       .textTheme
                       .bodySmall
                       ?.copyWith(color: scheme.onSurfaceVariant)),
+              if (_installing) ...[
+                const SizedBox(height: TSpacing.sm),
+                Text('下载完成后自动继续安装，可关闭窗口，下载会在后台继续',
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.copyWith(color: scheme.onSurfaceVariant)),
+              ],
             ],
             if (silent && _silent.ready) ...[
               const SizedBox(height: TSpacing.md),
@@ -197,7 +208,9 @@ class _UpdateDialogState extends State<UpdateDialog> {
           if (asset != null)
             FilledButton(
                 onPressed: _installing ? null : _start,
-                child: const Text('立即更新'))
+                child: Text(_installing
+                    ? (_installingPath != null ? '正在安装…' : '下载中…')
+                    : '立即更新'))
           else
             FilledButton(
               onPressed: () {

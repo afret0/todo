@@ -34,6 +34,14 @@ void main() {
       expect(contrastRatio(scheme.error, scheme.surface),
           greaterThanOrEqualTo(3.0));
     });
+
+    test('$label 进度条轨道色不等于填充色且对填充 ≥3', () {
+      expect(scheme.secondaryContainer, isNot(scheme.primary));
+      expect(contrastRatio(scheme.primary, scheme.secondaryContainer),
+          greaterThanOrEqualTo(3.0));
+      expect(contrastRatio(scheme.onSecondaryContainer, scheme.secondaryContainer),
+          greaterThanOrEqualTo(4.5));
+    });
   }
 
   test('readableOn 不达标时向黑白二分到达标', () {
