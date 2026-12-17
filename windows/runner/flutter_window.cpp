@@ -7,6 +7,10 @@
 
 #include "flutter/generated_plugin_registrant.h"
 
+#ifndef EVENT_SYSTEM_MOVESIZEEXIT
+#define EVENT_SYSTEM_MOVESIZEEXIT 0x000B
+#endif
+
 namespace {
 
 constexpr UINT_PTR kPreviewBoundsTimerId = 0x70D0;
