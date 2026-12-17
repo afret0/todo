@@ -272,7 +272,7 @@ class _SettingsPageState extends State<SettingsPage> {
       case AppState.bgScopeEmpty:
         return '仅空态';
       default:
-        return '侧栏+空态';
+        return '全部区域';
     }
   }
 
@@ -384,7 +384,7 @@ class _SettingsPageState extends State<SettingsPage> {
           width: 380,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             for (final option in const [
-              (AppState.bgScopePane, '侧栏+空态', '侧栏与空态透出图案，任务区整块实色'),
+              (AppState.bgScopeFull, '全部区域', '含卡片在内全部透出，图案极淡不影响阅读'),
               (AppState.bgScopeEmpty, '仅空态', '仅没有任务时透出，其余全部实色'),
             ])
               _scopeOption(option.$1, option.$2, option.$3),

@@ -24,12 +24,12 @@ void main() {
     return next;
   }
 
-  test('缺省暗色且缺省随机背景落库侧栏加空态全部形状', () async {
+  test('缺省暗色且缺省随机背景落库全部区域全部形状', () async {
     await app.init();
     expect(app.dark, isTrue);
     expect(app.themeId, shellBgRandom);
     expect(app.theme, isNotNull);
-    expect(app.scope, AppState.bgScopePane);
+    expect(app.scope, AppState.bgScopeFull);
     expect(app.shapes, shellBgAllShapeIds.toSet());
     expect(app.bgActive, isTrue);
     expect(store.metas[bgThemeSettingKey], shellBgRandom);
@@ -112,15 +112,16 @@ void main() {
     await app.setScope('bogus');
     expect(app.scope, AppState.bgScopeEmpty);
     store.metas[bgScopeSettingKey] = 'bogus';
-    expect((await fresh()).scope, AppState.bgScopePane);
+    expect((await fresh()).scope, AppState.bgScopeFull);
   });
 
-  test('存量全部区域并入侧栏加空态', () async {
-    store.metas[bgScopeSettingKey] = 'full';
+  test('存量栏间间隙并入全部区域', () async {
+    store.metas[bgScopeSettingKey] = 'pane';
     await app.init();
-    expect(app.scope, AppState.bgScopePane);
+    expect(app.scope, AppState.bgScopeFull);
     expect(app.sidebarOpaque, isFalse);
-    expect(app.paneOpaque(true), isTrue);
+    expect(app.paneOpaque(true), isFalse);
+    expect(app.cardOpaque, isFalse);
   });
 
   test('形状勾选落库全不选为素纸底且重启保留', () async {
@@ -147,13 +148,15 @@ void main() {
   test('透出判定随范围变化', () async {
     await app.init();
     expect(app.sidebarOpaque, isFalse);
-    expect(app.paneOpaque(true), isTrue);
+    expect(app.paneOpaque(true), isFalse);
     expect(app.paneOpaque(false), isFalse);
+    expect(app.cardOpaque, isFalse);
 
     await app.setScope(AppState.bgScopeEmpty);
     expect(app.sidebarOpaque, isTrue);
     expect(app.paneOpaque(true), isTrue);
     expect(app.paneOpaque(false), isFalse);
+    expect(app.cardOpaque, isTrue);
   });
 
   test('打开位置缺省我的一天且切换落库重启保留', () async {

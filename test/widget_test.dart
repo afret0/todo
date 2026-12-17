@@ -254,7 +254,7 @@ void main() {
     await tester.runAsync(() => db.close());
   });
 
-  testWidgets('缺省随机背景侧栏透出且任务区整块实色', (tester) async {
+  testWidgets('缺省随机背景全区域透出且卡片透明', (tester) async {
     final db = AppDb(NativeDatabase.memory());
     final store = DriftSyncStore(db);
     final controller = SyncController(store: store);
@@ -279,13 +279,14 @@ void main() {
     await tester.pump();
 
     expect(appState.bgActive, isTrue);
-    expect(appState.scope, AppState.bgScopePane);
+    expect(appState.scope, AppState.bgScopeFull);
     expect(appState.sidebarOpaque, isFalse);
-    expect(appState.paneOpaque(true), isTrue);
+    expect(appState.paneOpaque(true), isFalse);
+    expect(appState.cardOpaque, isFalse);
     expect(find.byType(ShellBackground), findsOneWidget);
     final card = tester.widget<Card>(find.byType(Card).first);
     expect(card.color, Colors.transparent);
-    expect(card.margin, EdgeInsets.zero);
+    expect(card.margin, isNull);
 
     controller.dispose();
     appState.dispose();
@@ -293,7 +294,7 @@ void main() {
     await tester.runAsync(() => db.close());
   });
 
-  testWidgets('任务卡标题超行截断, 行数设置即时生效且紧凑行分隔线', (tester) async {
+  testWidgets('任务卡标题超行截断, 行数设置即时生效且圆角卡间隙分隔', (tester) async {
     final db = AppDb(NativeDatabase.memory());
     final store = DriftSyncStore(db);
     final controller = SyncController(store: store);
@@ -333,8 +334,12 @@ void main() {
     final card2 = find
         .ancestor(of: find.text(secondTitle), matching: find.byType(Card))
         .first;
-    expect(tester.getRect(card2).top - tester.getRect(card1).bottom, 0);
-    expect(find.byType(Divider), findsOneWidget);
+    final inner1 =
+        find.descendant(of: card1, matching: find.byType(InkWell)).first;
+    final inner2 =
+        find.descendant(of: card2, matching: find.byType(InkWell)).first;
+    expect(tester.getRect(inner2).top - tester.getRect(inner1).bottom, 8);
+    expect(find.byType(Divider), findsNothing);
 
     await appState.setTaskTitleLines(2);
     await tester.runAsync(
