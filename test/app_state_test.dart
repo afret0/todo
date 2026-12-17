@@ -282,6 +282,35 @@ void main() {
     expect((await fresh()).fontScale, 120);
   });
 
+  test('任务字号缺省跟随全局, 设置落库重启保留, 清除回跟随', () async {
+    await app.init();
+    expect(app.taskFontScale, isNull);
+    expect(app.effectiveTaskFontScale, AppState.fontScaleDefault);
+    await app.setFontScale(125);
+    expect(app.effectiveTaskFontScale, 125);
+    await app.setTaskFontScale(140);
+    expect(store.metas[uiTaskFontScaleSettingKey], '140');
+    final next = await fresh();
+    expect(next.taskFontScale, 140);
+    expect(next.effectiveTaskFontScale, 140);
+    await app.setTaskFontScale(null);
+    expect(store.metas[uiTaskFontScaleSettingKey], '');
+    expect((await fresh()).taskFontScale, isNull);
+  });
+
+  test('任务字号越界或非步进不写入且非法存量回退跟随', () async {
+    await app.init();
+    await app.setTaskFontScale(80);
+    await app.setTaskFontScale(205);
+    await app.setTaskFontScale(101);
+    expect(app.taskFontScale, isNull);
+    expect(store.metas[uiTaskFontScaleSettingKey], isNull);
+    store.metas[uiTaskFontScaleSettingKey] = 'bogus';
+    expect((await fresh()).taskFontScale, isNull);
+    store.metas[uiTaskFontScaleSettingKey] = '205';
+    expect((await fresh()).taskFontScale, isNull);
+  });
+
   test('字号越界或非步进不写入且非法存量回退默认', () async {
     await app.init();
     await app.setFontScale(80);

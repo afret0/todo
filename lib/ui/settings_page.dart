@@ -219,6 +219,10 @@ class _SettingsPageState extends State<SettingsPage> {
       _pickerRow('字体', TFonts.label(app.fontFamily), _pickFontFamily),
       _pickerRow('字号', '${app.fontScale}%', _pickFontScale),
       _pickerRow(
+          '任务字号',
+          app.taskFontScale == null ? '跟随全局' : '${app.taskFontScale}%',
+          () => _pickFontScale(task: true)),
+      _pickerRow(
           '标题最多行数', '${app.taskTitleLines} 行', _pickTaskTitleLines),
     ]);
   }
@@ -272,8 +276,9 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Future<void> _pickFontScale() async {
-    var value = app.fontScale.toDouble();
+  Future<void> _pickFontScale({bool task = false}) async {
+    var value =
+        (task ? app.effectiveTaskFontScale : app.fontScale).toDouble();
     await showDialog<void>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -282,12 +287,15 @@ class _SettingsPageState extends State<SettingsPage> {
           final baseSize =
               theme.textTheme.bodyMedium!.fontSize! / (app.fontScale / 100);
           return AlertDialog(
-            title: const Text('字号'),
+            title: Text(task ? '任务字号' : '字号'),
             content: SizedBox(
               width: 380,
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const Text('整个界面文字等比缩放，100% 为标准大小',
-                    style: TextStyle(fontSize: 12)),
+                Text(
+                    task
+                        ? '任务标题、备注与步骤的文字大小，未设置时跟随全局字号'
+                        : '整个界面文字等比缩放，100% 为标准大小',
+                    style: const TextStyle(fontSize: 12)),
                 const SizedBox(height: TSpacing.md),
                 Text('${value.round()}%',
                     style: theme.textTheme.titleLarge
@@ -300,7 +308,9 @@ class _SettingsPageState extends State<SettingsPage> {
                       AppState.fontScaleStep,
                   label: '${value.round()}%',
                   onChanged: (v) => setDialogState(() => value = v),
-                  onChangeEnd: (v) => app.setFontScale(v.round()),
+                  onChangeEnd: (v) => task
+                      ? app.setTaskFontScale(v.round())
+                      : app.setFontScale(v.round()),
                 ),
                 Text('任务 Todo 0123',
                     style: theme.textTheme.bodyMedium
@@ -308,6 +318,14 @@ class _SettingsPageState extends State<SettingsPage> {
               ]),
             ),
             actions: [
+              if (task)
+                TextButton(
+                  onPressed: () {
+                    app.setTaskFontScale(null);
+                    Navigator.pop(context);
+                  },
+                  child: const Text('跟随全局'),
+                ),
               FilledButton(
                 onPressed: () => Navigator.pop(context),
                 child: const Text('完成'),

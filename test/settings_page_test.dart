@@ -126,6 +126,25 @@ void main() {
     await cleanup(tester);
   });
 
+  testWidgets('任务字号滑条落库且可回跟随全局', (tester) async {
+    await pumpSettings(tester);
+    expect(find.text('任务字号'), findsOneWidget);
+    expect(find.text('跟随全局'), findsOneWidget);
+    await tester.tap(find.text('选择…').at(5));
+    await tester.pumpAndSettle();
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    expect(slider.value, 100);
+    slider.onChangeEnd!(140);
+    await tester.pumpAndSettle();
+    expect(appState.taskFontScale, 140);
+    expect(store.metas[uiTaskFontScaleSettingKey], '140');
+    await tester.tap(find.text('跟随全局').last);
+    await tester.pumpAndSettle();
+    expect(appState.taskFontScale, isNull);
+    expect(store.metas[uiTaskFontScaleSettingKey], '');
+    await cleanup(tester);
+  });
+
   testWidgets('标题行数选择落库', (tester) async {
     await pumpSettings(tester);
     expect(find.text('标题最多行数'), findsOneWidget);

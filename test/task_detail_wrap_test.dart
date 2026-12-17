@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:todo/data/db.dart';
 import 'package:todo/data/drift_store.dart';
 import 'package:todo/data/todo_service.dart';
+import 'package:todo/state/app_state.dart';
 import 'package:todo/state/sync_controller.dart';
 import 'package:todo/ui/task_detail_page.dart';
 import 'package:todo/ui/theme.dart';
@@ -101,6 +102,50 @@ void main() {
           .firstWhere((s) => !s.deleted);
       expect(step.title, longText * 8);
 
+      await teardown(tester);
+    });
+
+    testWidgets('任务字号独立缩放标题备注步骤', (tester) async {
+      tester.view.physicalSize = const Size(1200, 2600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await initHarness(tester);
+      final app = AppState(store);
+      await tester.runAsync(() async {
+        await app.init();
+        await app.setFontScale(125);
+        await app.setTaskFontScale(140);
+        await service.addStep(taskId, '步骤甲');
+      });
+      tester.pumpWidget(MaterialApp(
+        theme: buildTodoTheme(dark: true, fontScale: 1.25),
+        home: TaskDetailPage(
+            service: service,
+            controller: controller,
+            taskId: taskId,
+            appState: app),
+      ));
+      await settle(tester);
+
+      final base = buildTodoTheme(dark: true).typography.englishLike;
+      final titleField =
+          tester.widget<TextField>(find.widgetWithText(TextField, '任务甲'));
+      expect(titleField.style!.fontSize,
+          closeTo(base.titleLarge!.fontSize! * 1.4, 0.01));
+
+      double editableSize(Finder f) => tester
+          .widget<EditableText>(
+              find.descendant(of: f, matching: find.byType(EditableText)).first)
+          .style
+          .fontSize!;
+      final notesField = find.byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.hintText == '添加备注');
+      expect(editableSize(notesField),
+          closeTo(base.bodyLarge!.fontSize! * 1.4, 0.01));
+      expect(editableSize(find.widgetWithText(TextField, '步骤甲')),
+          closeTo(base.bodyLarge!.fontSize! * 1.4, 0.01));
+
+      app.dispose();
       await teardown(tester);
     });
 

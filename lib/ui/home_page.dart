@@ -244,7 +244,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             service: service,
             controller: widget.controller,
             taskId: taskId,
-            focusTitleOnOpen: focusTitle));
+            focusTitleOnOpen: focusTitle,
+            appState: widget.appState));
     final navigator = Navigator.of(context);
     final popped = collapseStack
         ? navigator.pushAndRemoveUntil(route, (r) => r.isFirst)
@@ -907,6 +908,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  double _taskTitleSize(BuildContext context) =>
+      Theme.of(context).textTheme.bodyMedium!.fontSize! *
+      widget.appState.effectiveTaskFontScale /
+      widget.appState.fontScale;
+
   Widget _taskCard(TaskRow t,
       {required int accentIndex,
       int? reorderIndex,
@@ -955,11 +961,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           style: completed
                               ? TextStyle(
                                   decoration: TextDecoration.lineThrough,
-                                  color: scheme.onSurfaceVariant)
-                              : dark
-                                  ? const TextStyle(
-                                      color: TColors.inkStrongDark)
-                                  : null),
+                                  color: scheme.onSurfaceVariant,
+                                  fontSize: _taskTitleSize(context))
+                              : TextStyle(
+                                  color: dark ? TColors.inkStrongDark : null,
+                                  fontSize: _taskTitleSize(context))),
                       if (showChips)
                         Padding(
                           padding: const EdgeInsets.only(top: TSpacing.xs),

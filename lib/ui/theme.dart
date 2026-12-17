@@ -250,6 +250,15 @@ ThemeData buildTodoTheme(
   );
 }
 
+ThemeData taskTextThemeOf(ThemeData theme,
+    {required int appScale, required int taskScale}) {
+  if (appScale == taskScale) {
+    return theme;
+  }
+  return theme.copyWith(
+      textTheme: theme.textTheme.apply(fontSizeFactor: taskScale / appScale));
+}
+
 const double taskAccentHueStep = 45;
 
 Color taskAccentColor(int index, {required bool dark}) {

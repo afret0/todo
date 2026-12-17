@@ -416,6 +416,42 @@ void main() {
     await tester.runAsync(() => db.close());
   });
 
+  testWidgets('任务卡标题随任务字号独立缩放', (tester) async {
+    final db = AppDb(NativeDatabase.memory());
+    final store = DriftSyncStore(db);
+    final controller = SyncController(store: store);
+    final appState = AppState(store);
+    late TodoService service;
+    await tester.runAsync(() async {
+      await controller.init();
+      await appState.init();
+      await appState.setFontScale(125);
+      await appState.setTaskFontScale(140);
+      service = TodoService(
+          db: db,
+          store: store,
+          deviceId: controller.deviceId!,
+          onChanged: controller.markLocalChanged);
+      await service.seedDefaultList();
+      await service.addTask(
+          listId: TodoService.defaultListId, title: '甲', myDay: true);
+    });
+    await tester.pumpWidget(TodoApp(
+        controller: controller, service: service, appState: appState));
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+
+    final base = buildTodoTheme().typography.englishLike.bodyMedium!.fontSize!;
+    final title = tester.widget<Text>(find.text('甲'));
+    expect(title.style!.fontSize, closeTo(base * 1.4, 0.01));
+
+    controller.dispose();
+    appState.dispose();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(() => db.close());
+  });
+
   testWidgets('重启恢复上次打开的视图', (tester) async {
     tester.view.physicalSize = const Size(1400, 900);
     tester.view.devicePixelRatio = 1.0;

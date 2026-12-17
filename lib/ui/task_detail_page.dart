@@ -17,6 +17,7 @@ import '../core/quick_save.dart';
 import '../core/swipe_back.dart';
 import '../data/db.dart';
 import '../data/todo_service.dart';
+import '../state/app_state.dart';
 import '../state/sync_controller.dart';
 import 'format.dart';
 import 'image_gallery_page.dart';
@@ -40,6 +41,7 @@ class TaskDetailPage extends StatefulWidget {
       required this.service,
       required this.controller,
       required this.taskId,
+      this.appState,
       this.focusTitleOnOpen = false,
       this.pickFiles,
       this.pickImages,
@@ -53,6 +55,7 @@ class TaskDetailPage extends StatefulWidget {
   final TodoService service;
   final SyncController controller;
   final String taskId;
+  final AppState? appState;
   final bool focusTitleOnOpen;
   final PickAttachmentsFn? pickFiles;
   final PickAttachmentsFn? pickImages;
@@ -68,6 +71,17 @@ class TaskDetailPage extends StatefulWidget {
 }
 
 class _TaskDetailPageState extends State<TaskDetailPage> {
+  Widget _taskTextScope(Widget child) {
+    final app = widget.appState;
+    if (app == null || app.effectiveTaskFontScale == app.fontScale) {
+      return child;
+    }
+    return Theme(
+        data: taskTextThemeOf(Theme.of(context),
+            appScale: app.fontScale, taskScale: app.effectiveTaskFontScale),
+        child: child);
+  }
+
   final _title = TextEditingController();
   final _notes = TextEditingController();
   final _titleFocus = FocusNode();
@@ -296,7 +310,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                   size: 20, color: scheme.onSurfaceVariant),
             ),
             Expanded(
-              child: TextField(
+              child: _taskTextScope(TextField(
                 controller: _draftController,
                 focusNode: _draftFocus,
                 maxLines: null,
@@ -307,7 +321,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                   hintText: '子步骤',
                 ),
                 onSubmitted: (_) => _commitDraft(),
-              ),
+              )),
             ),
           ]),
         ),
@@ -1182,19 +1196,21 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                             isLive: () => mounted && _titleFocus.hasFocus,
                             onImage: _pasteImage,
                             readImage: widget.readClipboardImage,
-                            child: TextField(
-                              controller: _title,
-                              focusNode: _titleFocus,
-                              autofocus: widget.focusTitleOnOpen,
-                              maxLines: null,
-                              textInputAction: TextInputAction.done,
-                              style: Theme.of(context).textTheme.titleLarge,
-                              decoration: const InputDecoration(
-                                border: InputBorder.none,
-                                hintText: '任务标题',
+                            child: _taskTextScope(Builder(
+                              builder: (context) => TextField(
+                                controller: _title,
+                                focusNode: _titleFocus,
+                                autofocus: widget.focusTitleOnOpen,
+                                maxLines: null,
+                                textInputAction: TextInputAction.done,
+                                style: Theme.of(context).textTheme.titleLarge,
+                                decoration: const InputDecoration(
+                                  border: InputBorder.none,
+                                  hintText: '任务标题',
+                                ),
+                                onChanged: _onTitleChanged,
                               ),
-                              onChanged: _onTitleChanged,
-                            ),
+                            )),
                           ),
                         ),
                         IconButton(
@@ -1213,13 +1229,14 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                       stream: service.watchSteps(row.id),
                       builder: (context, snap) {
                         final steps = snap.data ?? const [];
-                        return Column(children: _stepTiles(steps));
+                        return _taskTextScope(
+                            Column(children: _stepTiles(steps)));
                       },
                     ),
                     Padding(
                       padding: const EdgeInsets.symmetric(
                           horizontal: TSpacing.lg, vertical: TSpacing.xs / 2),
-                      child: TextField(
+                      child: _taskTextScope(TextField(
                         controller: _stepController,
                         focusNode: _stepFocus,
                         decoration: const InputDecoration(
@@ -1227,7 +1244,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                           prefixIcon: Icon(Icons.add),
                         ),
                         onSubmitted: (_) => _addStep(),
-                      ),
+                      )),
                     ),
                     _actionRow(
                       icon: Icons.wb_sunny_outlined,
@@ -1299,7 +1316,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                         isLive: () => mounted && _notesFocus.hasFocus,
                         onImage: _pasteImage,
                         readImage: widget.readClipboardImage,
-                        child: TextField(
+                        child: _taskTextScope(TextField(
                           controller: _notes,
                           focusNode: _notesFocus,
                           maxLines: null,
@@ -1308,7 +1325,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                             alignLabelWithHint: true,
                           ),
                           onChanged: _onNotesChanged,
-                        ),
+                        )),
                       ),
                     ),
                     Padding(

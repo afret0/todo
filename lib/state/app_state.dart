@@ -14,6 +14,7 @@ const uiTaskSortSettingKey = 'uiTaskSort';
 const uiTaskTitleLinesSettingKey = 'uiTaskTitleLines';
 const uiFontFamilySettingKey = 'uiFontFamily';
 const uiFontScaleSettingKey = 'uiFontScale';
+const uiTaskFontScaleSettingKey = 'uiTaskFontScale';
 
 class AppState extends ChangeNotifier {
   AppState(this.store);
@@ -47,6 +48,9 @@ class AppState extends ChangeNotifier {
   int taskTitleLines = taskTitleLinesDefault;
   String fontFamily = fontFamilyDefault;
   int fontScale = fontScaleDefault;
+  int? taskFontScale;
+
+  int get effectiveTaskFontScale => taskFontScale ?? fontScale;
 
   bool dark = true;
   String themeId = shellBgRandom;
@@ -136,6 +140,19 @@ class AppState extends ChangeNotifier {
       } else {
         logInfo(
             'skip, 字号存量非法回退默认, raw: $savedFontScale, fallback: $fontScale');
+      }
+    }
+    final savedTaskFontScale = await store.meta(uiTaskFontScaleSettingKey);
+    if (savedTaskFontScale != null && savedTaskFontScale.isNotEmpty) {
+      final parsed = int.tryParse(savedTaskFontScale);
+      if (parsed != null &&
+          parsed >= fontScaleMin &&
+          parsed <= fontScaleMax &&
+          (parsed - fontScaleMin) % fontScaleStep == 0) {
+        taskFontScale = parsed;
+      } else {
+        logInfo(
+            'skip, 任务字号存量非法回退跟随全局, raw: $savedTaskFontScale');
       }
     }
     if (themeId == shellBgRandom) {
@@ -243,6 +260,24 @@ class AppState extends ChangeNotifier {
     logInfo('done, 字号已更新, $fontScale -> $value');
     fontScale = value;
     await store.setMeta(uiFontScaleSettingKey, '$value');
+    notifyListeners();
+  }
+
+  Future<void> setTaskFontScale(int? value) async {
+    if (value != null &&
+        (value < fontScaleMin ||
+            value > fontScaleMax ||
+            (value - fontScaleMin) % fontScaleStep != 0)) {
+      logInfo(
+          'skip, 任务字号越界或非步进值不写入, 判定: 需要 $fontScaleMin<=scale<=$fontScaleMax 且为 $fontScaleStep 的步进, scale: $value');
+      return;
+    }
+    if (value == taskFontScale) {
+      return;
+    }
+    logInfo('done, 任务字号已更新, ${taskFontScale ?? '跟随全局'} -> ${value ?? '跟随全局'}');
+    taskFontScale = value;
+    await store.setMeta(uiTaskFontScaleSettingKey, value == null ? '' : '$value');
     notifyListeners();
   }
 
