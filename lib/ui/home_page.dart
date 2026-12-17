@@ -908,7 +908,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Widget _taskCard(TaskRow t,
-      {int? reorderIndex, bool delayedDrag = false, String? listLabel}) {
+      {int? reorderIndex,
+      bool delayedDrag = false,
+      String? listLabel,
+      bool showDivider = true}) {
     final scheme = Theme.of(context).colorScheme;
     final completed = t.completedAt != null;
     final images = _taskImages[t.id] ?? const <AttachmentRow>[];
@@ -920,16 +923,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             listLabel != null);
     final card = Card(
       key: ValueKey('task-${t.id}'),
-      margin: const EdgeInsets.symmetric(
-          horizontal: TSpacing.lg, vertical: TSpacing.sm),
-      color: scheme.surfaceContainerLow,
-      child: InkWell(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      color: Colors.transparent,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+      child: Column(children: [
+        InkWell(
         mouseCursor: WidgetStateMouseCursor.clickable,
-        borderRadius: BorderRadius.circular(TRadius.md),
+        borderRadius: BorderRadius.zero,
         onTap: () => _openDetail(t.id),
         child: Padding(
           padding: const EdgeInsets.symmetric(
-              horizontal: TSpacing.sm, vertical: TSpacing.xs),
+              horizontal: TSpacing.lg, vertical: TSpacing.sm),
           child: Row(children: [
             IconButton(
               tooltip: '',
@@ -1008,6 +1013,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ]),
         ),
       ),
+        if (showDivider)
+          Divider(
+              height: 1,
+              thickness: 1,
+              indent: TSpacing.lg,
+              endIndent: TSpacing.lg,
+              color: scheme.outlineVariant),
+      ]),
     );
     if (reorderIndex != null && delayedDrag) {
       return ReorderableDelayedDragStartListener(
@@ -1241,13 +1254,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     children: [
                       for (var i = 0; i < active.length; i++)
                         _taskCard(active[i],
-                            reorderIndex: i, delayedDrag: mobile),
+                            reorderIndex: i,
+                            delayedDrag: mobile,
+                            showDivider: i < active.length - 1),
                     ],
                   )
                 else
-                  for (final t in active)
-                    _taskCard(t,
-                        listLabel: searching ? _listTitles[t.listId] : null),
+                  for (var i = 0; i < active.length; i++)
+                    _taskCard(active[i],
+                        listLabel: searching ? _listTitles[active[i].listId] : null,
+                        showDivider: i < active.length - 1),
                 if (completed.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(
@@ -1272,7 +1288,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     ),
                   ),
                 if (_showCompleted)
-                  for (final t in completed) _taskCard(t),
+                  for (var i = 0; i < completed.length; i++)
+                    _taskCard(completed[i],
+                        showDivider: i < completed.length - 1),
               ],
             ),
           ),

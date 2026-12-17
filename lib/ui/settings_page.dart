@@ -272,7 +272,7 @@ class _SettingsPageState extends State<SettingsPage> {
       case AppState.bgScopeEmpty:
         return '仅空态';
       default:
-        return '栏间间隙';
+        return '侧栏+空态';
     }
   }
 
@@ -384,7 +384,7 @@ class _SettingsPageState extends State<SettingsPage> {
           width: 380,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             for (final option in const [
-              (AppState.bgScopePane, '栏间间隙', '侧栏与卡片间隙透出，卡片保持实色'),
+              (AppState.bgScopePane, '侧栏+空态', '侧栏与空态透出图案，任务区整块实色'),
               (AppState.bgScopeEmpty, '仅空态', '仅没有任务时透出，其余全部实色'),
             ])
               _scopeOption(option.$1, option.$2, option.$3),

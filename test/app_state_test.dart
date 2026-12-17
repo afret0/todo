@@ -24,7 +24,7 @@ void main() {
     return next;
   }
 
-  test('缺省暗色且缺省随机背景落库栏间间隙全部形状', () async {
+  test('缺省暗色且缺省随机背景落库侧栏加空态全部形状', () async {
     await app.init();
     expect(app.dark, isTrue);
     expect(app.themeId, shellBgRandom);
@@ -115,12 +115,12 @@ void main() {
     expect((await fresh()).scope, AppState.bgScopePane);
   });
 
-  test('存量全部区域并入栏间间隙', () async {
+  test('存量全部区域并入侧栏加空态', () async {
     store.metas[bgScopeSettingKey] = 'full';
     await app.init();
     expect(app.scope, AppState.bgScopePane);
     expect(app.sidebarOpaque, isFalse);
-    expect(app.paneOpaque(true), isFalse);
+    expect(app.paneOpaque(true), isTrue);
   });
 
   test('形状勾选落库全不选为素纸底且重启保留', () async {
@@ -147,7 +147,7 @@ void main() {
   test('透出判定随范围变化', () async {
     await app.init();
     expect(app.sidebarOpaque, isFalse);
-    expect(app.paneOpaque(true), isFalse);
+    expect(app.paneOpaque(true), isTrue);
     expect(app.paneOpaque(false), isFalse);
 
     await app.setScope(AppState.bgScopeEmpty);

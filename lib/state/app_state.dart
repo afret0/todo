@@ -62,7 +62,7 @@ class AppState extends ChangeNotifier {
       scope = savedScope!;
     } else if (savedScope == 'full') {
       scope = bgScopePane;
-      logInfo('done, 背景范围全部区域已并入栏间间隙, full -> $scope');
+      logInfo('done, 背景范围全部区域已并入侧栏+空态, full -> $scope');
     } else if (savedScope != null) {
       logInfo('skip, 背景范围设置非法回退默认, raw: $savedScope, fallback: $scope');
     }
@@ -122,8 +122,7 @@ class AppState extends ChangeNotifier {
 
   bool get sidebarOpaque => !bgActive || scope == bgScopeEmpty;
 
-  bool paneOpaque(bool hasTasks) =>
-      !bgActive || (scope == bgScopeEmpty && hasTasks);
+  bool paneOpaque(bool hasTasks) => !bgActive || hasTasks;
 
   Future<void> setOpenLocation(String nextView, String? nextListId) async {
     if (!knownOpenViews.contains(nextView) ||
