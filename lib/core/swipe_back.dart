@@ -31,6 +31,13 @@ class _SwipeBackScopeState extends State<SwipeBackScope> {
     }
   }
 
+  void _down(PointerDownEvent event) {
+    if (event.kind == PointerDeviceKind.mouse &&
+        event.buttons == kBackMouseButton) {
+      widget.onBack();
+    }
+  }
+
   void _start(PointerPanZoomStartEvent event) {
     _pan = Offset.zero;
   }
@@ -53,6 +60,7 @@ class _SwipeBackScopeState extends State<SwipeBackScope> {
       return widget.child;
     }
     return Listener(
+      onPointerDown: _down,
       onPointerPanZoomStart: _start,
       onPointerPanZoomUpdate: _update,
       onPointerPanZoomEnd: _end,
