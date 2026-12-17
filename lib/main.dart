@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -14,6 +16,7 @@ import 'state/sync_controller.dart';
 import 'ui/home_page.dart';
 import 'ui/image_preview_controller.dart';
 import 'ui/theme.dart';
+import 'update/update_installer.dart';
 
 Future<String> _subWindowArguments() async {
   try {
@@ -57,6 +60,7 @@ Future<void> main() async {
     await service.seedDefaultList();
     runApp(TodoApp(
         controller: controller, service: service, appState: appState));
+    unawaited(clearSelfQuarantine());
   } catch (err) {
     logError('fail, 启动失败, err: $err');
     runApp(StartupErrorApp(message: '$err'));

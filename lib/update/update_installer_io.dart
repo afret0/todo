@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../core/app_log.dart';
+import 'update_apply.dart';
 
 String get updatePlatform {
   if (Platform.isMacOS) return 'macos';
@@ -109,13 +110,10 @@ Future<String> _installMac(String dmgPath) async {
           'cp', [], '拷出更新应用失败: ${copy.stderr}', copy.exitCode);
     }
     await Process.run('hdiutil', ['detach', mount]);
+    await clearQuarantine('${staging.path}/todo.app');
     final script = File('${staging.path}/install.sh');
-    script.writeAsStringSync('#!/bin/sh\n'
-        'while kill -0 $pid 2>/dev/null; do sleep 0.3; done\n'
-        'rm -rf /Applications/todo.app\n'
-        'cp -R "${staging.path}/todo.app" /Applications/todo.app\n'
-        'open /Applications/todo.app\n'
-        'rm -rf "${staging.path}"\n');
+    script.writeAsStringSync(
+        macInstallScript(pid: pid, stagingPath: staging.path));
     await Process.start('/bin/sh', [script.path],
         mode: ProcessStartMode.detached);
     logInfo('done, mac 更新脚本已派出, staging: ${staging.path}');
@@ -181,5 +179,38 @@ Future<void> openExternalUrl(String url) async {
   } else if (Platform.isAndroid) {
     const channel = MethodChannel('todo/update');
     await channel.invokeMethod<String>('openUrl', {'url': url});
+  }
+}
+
+typedef QuarantineRunner = Future<ProcessResult> Function(
+    String executable, List<String> arguments);
+
+Future<bool> clearQuarantineAt(String path, {QuarantineRunner? runner}) async {
+  final run = runner ?? Process.run;
+  final probe = await run('xattr', ['-r', path]);
+  if (probe.exitCode != 0 || !hasQuarantineMark(probe.stdout as String)) {
+    return false;
+  }
+  final res = await run('xattr', ['-dr', 'com.apple.quarantine', path]);
+  if (res.exitCode != 0) {
+    logError(
+        'fail, 清除隔离标记失败, path: $path, exitCode: ${res.exitCode}, stderr: ${res.stderr}');
+    return false;
+  }
+  return true;
+}
+
+Future<void> clearQuarantine(String path) async {
+  if (await clearQuarantineAt(path)) {
+    logInfo('done, 已清除更新包隔离标记, path: $path');
+  }
+}
+
+Future<void> clearSelfQuarantine() async {
+  if (!Platform.isMacOS) return;
+  final app = macAppBundlePath(Platform.resolvedExecutable);
+  if (app == null) return;
+  if (await clearQuarantineAt(app)) {
+    logInfo('done, 已清除自身隔离标记, path: $app');
   }
 }

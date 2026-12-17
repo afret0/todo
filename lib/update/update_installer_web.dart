@@ -12,6 +12,8 @@ Future<String?> existingDownloadPath(String fileName, int expectedSize) async =>
 
 Future<void> deleteDownloadedPackage(String fileName) async {}
 
+Future<void> clearSelfQuarantine() async {}
+
 Future<String> downloadUpdate(String url, String fileName,
     {required void Function(int received, int total) onProgress,
     required bool Function() isCancelled,
