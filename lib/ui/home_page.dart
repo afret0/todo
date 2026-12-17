@@ -71,6 +71,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _searchActive = false;
   StreamSubscription<List<StepRow>>? _stepsSub;
   List<StepRow> _allSteps = const [];
+  StreamSubscription<List<TaskRow>>? _accentRankSub;
+  Map<String, int> _accentRanks = const {};
   Map<String, String> _listTitles = const {};
   final List<PickedAttachment> _stagedImages = [];
   String? _stagedView;
@@ -116,6 +118,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         setState(() => _allSteps = rows);
       }
     });
+    _accentRankSub = service.watchTasks('all', createdAsc: true).listen((rows) {
+      if (mounted) {
+        setState(() =>
+            _accentRanks = {for (var i = 0; i < rows.length; i++) rows[i].id: i});
+      }
+    });
     WidgetsBinding.instance.addObserver(this);
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux) {
       const MethodChannel('todo/app_active').setMethodCallHandler((call) async {
@@ -147,6 +155,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.controller.removeListener(_syncListener);
     _addFocus.removeListener(_onAddFocusChanged);
     _listsSub?.cancel();
+    _accentRankSub?.cancel();
     _taskImagesSub?.cancel();
     _cachedHashesSub?.cancel();
     _stepsSub?.cancel();
@@ -922,15 +931,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             listLabel != null);
     final card = Card(
       key: ValueKey('task-${t.id}'),
-      color: widget.appState.cardOpaque
-          ? scheme.surfaceContainerLow
-          : Colors.transparent,
+      color: scheme.surfaceContainerLow,
       child: InkWell(
         mouseCursor: WidgetStateMouseCursor.clickable,
         borderRadius: BorderRadius.circular(TRadius.md),
         onTap: () => _openDetail(t.id),
         child: _AccentStrip(
-          color: taskAccentColor(t.id,
+          color: taskAccentColor(_accentRanks[t.id] ?? 0,
               dark: Theme.of(context).brightness == Brightness.dark),
           child: Padding(
             padding: const EdgeInsets.symmetric(

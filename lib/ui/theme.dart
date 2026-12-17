@@ -198,12 +198,7 @@ ThemeData buildTodoTheme({bool dark = true}) {
   );
 }
 
-Color taskAccentColor(String id, {required bool dark}) {
-  var hash = 0x811c9dc5;
-  for (final unit in id.codeUnits) {
-    hash ^= unit;
-    hash = (hash * 0x01000193) & 0xFFFFFFFF;
-  }
-  return HSVColor.fromAHSV(1, (hash % 12) * 30.0, 0.7, dark ? 0.9 : 0.62)
-      .toColor();
+Color taskAccentColor(int rank, {required bool dark}) {
+  final hue = (rank * 137.508) % 360;
+  return HSVColor.fromAHSV(1, hue, 0.62, dark ? 0.72 : 0.55).toColor();
 }

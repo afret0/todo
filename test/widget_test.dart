@@ -254,7 +254,7 @@ void main() {
     await tester.runAsync(() => db.close());
   });
 
-  testWidgets('缺省随机背景全区域透出且卡片透明', (tester) async {
+  testWidgets('缺省随机背景全区域透出且卡片实色圆角', (tester) async {
     final db = AppDb(NativeDatabase.memory());
     final store = DriftSyncStore(db);
     final controller = SyncController(store: store);
@@ -282,10 +282,14 @@ void main() {
     expect(appState.scope, AppState.bgScopeFull);
     expect(appState.sidebarOpaque, isFalse);
     expect(appState.paneOpaque(true), isFalse);
-    expect(appState.cardOpaque, isFalse);
     expect(find.byType(ShellBackground), findsOneWidget);
-    final card = tester.widget<Card>(find.byType(Card).first);
-    expect(card.color, Colors.transparent);
+    final cardFinder = find.byType(Card).first;
+    final card = tester.widget<Card>(cardFinder);
+    expect(
+        card.color,
+        Theme.of(tester.element(cardFinder))
+            .colorScheme
+            .surfaceContainerLow);
     expect(card.margin, isNull);
 
     controller.dispose();
@@ -361,8 +365,6 @@ void main() {
     final controller = SyncController(store: store);
     final appState = AppState(store);
     late TodoService service;
-    late String idA;
-    late String idB;
     await tester.runAsync(() async {
       await controller.init();
       await appState.init();
@@ -377,8 +379,6 @@ void main() {
       await service.addTask(
           listId: TodoService.defaultListId, title: '乙', myDay: true);
       final rows = await db.select(db.task).get();
-      idA = rows.firstWhere((r) => r.title == '甲').id;
-      idB = rows.firstWhere((r) => r.title == '乙').id;
       await service.toggleComplete(rows.firstWhere((r) => r.title == '乙'));
     });
     await tester.pumpWidget(TodoApp(
@@ -387,7 +387,7 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump();
 
-    void expectStrip(String title, String id) {
+    void expectStrip(String title, int rank) {
       final card = find
           .ancestor(of: find.text(title), matching: find.byType(Card))
           .first;
@@ -400,16 +400,16 @@ void main() {
           .first;
       final decoration =
           tester.widget<DecoratedBox>(strip).decoration as BoxDecoration;
-      expect(decoration.color, taskAccentColor(id, dark: true));
+      expect(decoration.color, taskAccentColor(rank, dark: true));
       expect(decoration.borderRadius, BorderRadius.circular(1.5));
       expect(tester.getSize(strip).width, TLayout.taskAccentWidth);
     }
 
-    expectStrip('甲', idA);
+    expectStrip('甲', 0);
     await tester.tap(find.textContaining('已完成'));
     await tester.pump();
     await tester.pump();
-    expectStrip('乙', idB);
+    expectStrip('乙', 1);
 
     controller.dispose();
     appState.dispose();

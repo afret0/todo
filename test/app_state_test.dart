@@ -121,7 +121,6 @@ void main() {
     expect(app.scope, AppState.bgScopeFull);
     expect(app.sidebarOpaque, isFalse);
     expect(app.paneOpaque(true), isFalse);
-    expect(app.cardOpaque, isFalse);
   });
 
   test('形状勾选落库全不选为素纸底且重启保留', () async {
@@ -150,13 +149,11 @@ void main() {
     expect(app.sidebarOpaque, isFalse);
     expect(app.paneOpaque(true), isFalse);
     expect(app.paneOpaque(false), isFalse);
-    expect(app.cardOpaque, isFalse);
 
     await app.setScope(AppState.bgScopeEmpty);
     expect(app.sidebarOpaque, isTrue);
     expect(app.paneOpaque(true), isTrue);
     expect(app.paneOpaque(false), isFalse);
-    expect(app.cardOpaque, isTrue);
   });
 
   test('打开位置缺省我的一天且切换落库重启保留', () async {

@@ -384,7 +384,7 @@ class _SettingsPageState extends State<SettingsPage> {
           width: 380,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             for (final option in const [
-              (AppState.bgScopeFull, '全部区域', '含卡片在内全部透出，图案极淡不影响阅读'),
+              (AppState.bgScopeFull, '全部区域', '侧栏与卡间间隙透出图案，卡片保持实色'),
               (AppState.bgScopeEmpty, '仅空态', '仅没有任务时透出，其余全部实色'),
             ])
               _scopeOption(option.$1, option.$2, option.$3),

@@ -3,28 +3,31 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:todo/ui/theme.dart';
 
 void main() {
-  test('竖线颜色按 id 固定且跨次调用一致', () {
-    expect(
-      taskAccentColor('task-a', dark: true),
-      taskAccentColor('task-a', dark: true),
-    );
-    expect(
-      taskAccentColor('task-a', dark: false),
-      taskAccentColor('task-a', dark: false),
-    );
+  double hueOf(Color c) => HSVColor.fromColor(c).hue;
+
+  double hueGap(int a, int b) {
+    final d = (hueOf(taskAccentColor(a, dark: true)) -
+            hueOf(taskAccentColor(b, dark: true)))
+        .abs();
+    return d > 180 ? 360 - d : d;
+  }
+
+  test('相邻创建序色相按黄金角分散', () {
+    for (var i = 0; i < 50; i++) {
+      expect(hueGap(i, i + 1), greaterThanOrEqualTo(100));
+    }
   });
 
-  test('不同 id 取色分散且不超过 12 色相', () {
-    final colors = {
-      for (var i = 0; i < 200; i++) taskAccentColor('t-$i', dark: true),
-    };
-    expect(colors.length, greaterThan(6));
-    expect(colors.length, lessThanOrEqualTo(12));
+  test('百个创建序不重色', () {
+    final colors = {for (var i = 0; i < 100; i++) taskAccentColor(i, dark: true)};
+    expect(colors.length, 100);
   });
 
-  test('明暗两套取值不同且暗色更亮', () {
-    final dark = taskAccentColor('task-a', dark: true);
-    final light = taskAccentColor('task-a', dark: false);
+  test('暗哑不抢视线且明暗两套取值不同', () {
+    final dark = taskAccentColor(3, dark: true);
+    final light = taskAccentColor(3, dark: false);
+    expect(HSVColor.fromColor(dark).value, lessThanOrEqualTo(0.75));
+    expect(HSVColor.fromColor(dark).saturation, lessThanOrEqualTo(0.7));
     expect(dark, isNot(light));
     expect(
       HSVColor.fromColor(dark).value,

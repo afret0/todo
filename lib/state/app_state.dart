@@ -125,8 +125,6 @@ class AppState extends ChangeNotifier {
   bool paneOpaque(bool hasTasks) =>
       !bgActive || (scope == bgScopeEmpty && hasTasks);
 
-  bool get cardOpaque => !bgActive || scope != bgScopeFull;
-
   Future<void> setOpenLocation(String nextView, String? nextListId) async {
     if (!knownOpenViews.contains(nextView) ||
         (nextView == 'list' && (nextListId == null || nextListId.isEmpty))) {
