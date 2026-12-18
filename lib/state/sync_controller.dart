@@ -31,6 +31,7 @@ class SyncController extends ChangeNotifier {
   SyncConfig? config;
   String? deviceId;
   bool syncing = false;
+  Future<void>? _round;
   bool _dirtyDuringRound = false;
   String? lastError;
   String? lastTrigger;
@@ -130,8 +131,7 @@ class SyncController extends ChangeNotifier {
   }
 
   Future<void> syncNow({required String trigger, bool local = false}) async {
-    final engine = _engine;
-    if (engine == null) {
+    if (_engine == null) {
       logInfo('skip, 未配置同步后端, trigger: $trigger');
       return;
     }
@@ -139,11 +139,22 @@ class SyncController extends ChangeNotifier {
       if (local) {
         _dirtyDuringRound = true;
         logInfo('skip, 上一轮同步仍在进行, 轮后补跑本地变更, trigger: $trigger');
-      } else {
-        logInfo('skip, 上一轮同步仍在进行, trigger: $trigger');
+        return;
       }
+      logInfo('skip, 已有同步轮在途, 等待其结束不另开新轮, trigger: $trigger');
+      await _round;
       return;
     }
+    final round = _runRound(trigger);
+    _round = round;
+    await round;
+    if (identical(_round, round)) {
+      _round = null;
+    }
+  }
+
+  Future<void> _runRound(String trigger) async {
+    final engine = _engine!;
     syncing = true;
     lastError = null;
     notifyListeners();

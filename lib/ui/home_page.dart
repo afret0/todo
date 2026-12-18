@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -192,7 +193,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return;
     }
     if (c.lastError != null && c.lastError != _seenError) {
-      if (c.lastTrigger == '手动') {
+      if (c.lastTrigger == '手动' || c.lastTrigger == '下拉') {
         _seenError = c.lastError;
         _snack('同步失败：${c.lastError}');
       } else {
@@ -1110,6 +1111,25 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     ));
   }
 
+  static final ScrollBehavior _refreshScrollBehavior =
+      const MaterialScrollBehavior().copyWith(dragDevices: {
+    PointerDeviceKind.touch,
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.trackpad,
+    PointerDeviceKind.stylus,
+    PointerDeviceKind.unknown,
+  });
+
+  Widget _refreshSync(Widget child) {
+    return ScrollConfiguration(
+      behavior: _refreshScrollBehavior,
+      child: RefreshIndicator(
+        onRefresh: () => widget.controller.syncNow(trigger: '下拉'),
+        child: child,
+      ),
+    );
+  }
+
   Widget _taskPane() {
     final searching = _searchActive;
     final sort = widget.appState.taskSort;
@@ -1217,7 +1237,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ),
           ),
           Expanded(
-            child: ListView(
+            child: _refreshSync(ListView(
               padding: const EdgeInsets.only(bottom: TSpacing.lg),
               children: [
                 if (active.isEmpty && completed.isEmpty)
@@ -1298,7 +1318,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   for (var i = 0; i < completed.length; i++)
                     _taskCard(completed[i], accentIndex: active.length + i),
               ],
-            ),
+            )),
           ),
           ]),
         );
