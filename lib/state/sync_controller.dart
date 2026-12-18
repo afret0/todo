@@ -33,6 +33,7 @@ class SyncController extends ChangeNotifier {
   bool syncing = false;
   bool _dirtyDuringRound = false;
   String? lastError;
+  String? lastTrigger;
   SyncReport? lastReport;
   int? lastSyncAt;
 
@@ -157,6 +158,7 @@ class SyncController extends ChangeNotifier {
       lastError = '$err';
       logError('fail, 同步失败, trigger: $trigger, err: $err');
     } finally {
+      lastTrigger = trigger;
       syncing = false;
       notifyListeners();
     }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
@@ -156,6 +157,34 @@ void main() {
       expect(
           backend.ops.where((op) => op == 'LIST devices').length, 1);
 
+      await teardown(tester);
+    });
+
+    testWidgets('自动轮失败不弹提示, 手动轮失败仍弹', (tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await initHarness(tester);
+      backend.objects['devices/other/head.json'] = '{}';
+      backend.onGet = (key) {
+        if (key == 'devices/other/head.json') {
+          throw const SocketException('OS Error: test network down');
+        }
+      };
+      pumpHome(tester);
+      await settle(tester);
+
+      expect(controller.lastError, contains('OS Error'));
+      expect(controller.lastTrigger, '启动');
+      expect(find.textContaining('同步失败'), findsNothing);
+
+      await tester.tap(find.byIcon(Icons.sync));
+      await settle(tester);
+
+      expect(controller.lastTrigger, '手动');
+      expect(find.textContaining('同步失败：'), findsOneWidget);
+
+      backend.onGet = null;
       await teardown(tester);
     });
 

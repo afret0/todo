@@ -192,8 +192,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return;
     }
     if (c.lastError != null && c.lastError != _seenError) {
-      _seenError = c.lastError;
-      _snack('同步失败：${c.lastError}');
+      if (c.lastTrigger == '手动') {
+        _seenError = c.lastError;
+        _snack('同步失败：${c.lastError}');
+      } else {
+        logInfo(
+            'skip, 自动同步失败不弹提示仅记日志, trigger: ${c.lastTrigger}, err: ${c.lastError}');
+      }
     } else if (c.lastReport != null &&
         c.lastSyncAt != _seenSyncAt &&
         c.lastReport!.pushed + c.lastReport!.pulled > 0) {
