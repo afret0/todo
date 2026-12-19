@@ -4,6 +4,10 @@ bool webPreviewPopupOpen() => false;
 
 void setWebPreviewNavHandler(void Function(int dir)? handler) {}
 
+void setWebPreviewActionHandler(void Function(String action)? handler) {}
+
+void webPreviewActionDone(String message) {}
+
 void openWebPreviewPopup(
   Uint8List bytes,
   int width,

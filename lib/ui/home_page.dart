@@ -1107,6 +1107,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         images: images,
         initialIndex: 0,
         loadBytes: (row) => widget.controller.ensureBlob(row.blobHash),
+        deleteImage: widget.service.deleteAttachment,
+        readSavedDir: () => widget.controller.store.meta('saveDir'),
+        writeSavedDir: (dir) =>
+            widget.controller.store.setMeta('saveDir', dir),
       ),
     ));
   }

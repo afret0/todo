@@ -759,6 +759,13 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
         images: images,
         initialIndex: anchor,
         loadBytes: (row) => widget.controller.ensureBlob(row.blobHash),
+        quickSave: widget.quickSave,
+        copyImage: widget.copyImage,
+        saveFileAs: widget.saveFileAs,
+        deleteImage: service.deleteAttachment,
+        readSavedDir: () => widget.controller.store.meta('saveDir'),
+        writeSavedDir: (dir) =>
+            widget.controller.store.setMeta('saveDir', dir),
       ),
     ));
   }

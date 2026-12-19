@@ -7,6 +7,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_log.dart';
+import '../core/file_actions.dart';
+import '../core/image_copy.dart';
+import '../core/quick_save.dart';
 import '../data/db.dart';
 import 'preview_popup.dart';
 
@@ -78,6 +81,8 @@ const WindowMethodChannel previewControlChannel = WindowMethodChannel(
   'todo/preview_control',
   mode: ChannelMode.unidirectional,
 );
+const WindowMethodChannel previewActionChannel =
+    WindowMethodChannel('todo/preview_action');
 
 Size clampImagePreviewSize(Size size, Size viewport) {
   final minW = math.min(kImagePreviewMinWidth, viewport.width);
@@ -108,14 +113,29 @@ abstract class ImagePreviewTransport {
     int total = 1,
     PreviewBounds? restore,
   });
+  void installActionHandler(Future<String?> Function(String action) handler) {}
   Future<void> close();
 }
 
 class WebPreviewTransport implements ImagePreviewTransport {
   bool _navInstalled = false;
+  Future<String?> Function(String action)? _actionHandler;
 
   @override
   bool get isOpen => webPreviewPopupOpen();
+
+  @override
+  void installActionHandler(Future<String?> Function(String action) handler) {
+    _actionHandler = handler;
+    setWebPreviewActionHandler((action) {
+      final h = _actionHandler;
+      if (h == null) {
+        webPreviewActionDone('');
+        return;
+      }
+      unawaited(h(action).then((msg) => webPreviewActionDone(msg ?? '')));
+    });
+  }
 
   @override
   Future<void> open(
@@ -154,6 +174,10 @@ class NativePreviewTransport implements ImagePreviewTransport {
 
   @override
   bool get isOpen => _controller != null;
+
+  @override
+  void installActionHandler(
+      Future<String?> Function(String action) handler) {}
 
   void _listenWindows() {
     _windowsSub ??= onWindowsChanged.listen((_) async {
@@ -250,6 +274,11 @@ class ImagePreviewController {
   String? _lastSavedBounds;
   bool _savingBounds = false;
   String? _pendingBounds;
+  Future<void> Function(AttachmentRow row)? _deleteImage;
+  QuickImageSaveFn? _quickSave;
+  WriteClipboardImageFn? _copyImage;
+  SaveAttachmentAsFn? _saveFileAs;
+  bool _menuActing = false;
 
   static ImagePreviewTransport _defaultTransport() =>
       kIsWeb ? WebPreviewTransport() : NativePreviewTransport();
@@ -354,6 +383,209 @@ class ImagePreviewController {
     }
   }
 
+  void installMenuActions({
+    required Future<void> Function(AttachmentRow row) deleteImage,
+    PreviewMetaRead? read,
+    PreviewMetaWrite? write,
+    QuickImageSaveFn? quickSave,
+    WriteClipboardImageFn? copyImage,
+    SaveAttachmentAsFn? saveFileAs,
+  }) {
+    _deleteImage = deleteImage;
+    _quickSave = quickSave;
+    _copyImage = copyImage;
+    _saveFileAs = saveFileAs;
+    _readMeta ??= read;
+    _writeMeta ??= write;
+    if (kIsWeb) {
+      return;
+    }
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.macOS:
+      case TargetPlatform.windows:
+      case TargetPlatform.linux:
+        unawaited(previewActionChannel.setMethodCallHandler((call) async {
+          if (call.method != 'todo-menu') {
+            return null;
+          }
+          final args = (call.arguments as Map?) ?? const {};
+          final action = args['action'] as String? ?? '';
+          final message = await handleMenuAction(action);
+          return <String, Object?>{'message': message};
+        }));
+      default:
+        break;
+    }
+  }
+
+  Future<String?> handleMenuAction(String action) async {
+    if (!isOpen || _gallery.isEmpty || _menuActing) {
+      logInfo('skip, 预览菜单动作忽略, action: $action, open: $isOpen, '
+          'count: ${_gallery.length}, acting: $_menuActing');
+      return null;
+    }
+    _menuActing = true;
+    try {
+      final row = _gallery[_index];
+      switch (action) {
+        case 'copy':
+          return await _copyCurrent(row);
+        case 'quickSave':
+          return await _quickSaveCurrent(row);
+        case 'quickSaveAll':
+          return await _quickSaveAll();
+        case 'save':
+          return await _saveCurrentAs(row);
+        case 'delete':
+          return await _deleteCurrent(row);
+        default:
+          logInfo('skip, 未知预览菜单动作, action: $action');
+          return null;
+      }
+    } finally {
+      _menuActing = false;
+    }
+  }
+
+  Future<Uint8List?> _actionBytes(AttachmentRow row) async {
+    try {
+      return await _loadBytes!(row);
+    } catch (err) {
+      logError('fail, 预览菜单取图片字节失败, name: ${row.name}, err: $err');
+      return null;
+    }
+  }
+
+  Future<String?> _copyCurrent(AttachmentRow row) async {
+    final bytes = await _actionBytes(row);
+    if (bytes == null) {
+      return '图片下载失败';
+    }
+    try {
+      await (_copyImage ?? writeClipboardImage)(bytes);
+      return '图片已复制';
+    } catch (err) {
+      logError('fail, 图片复制失败, name: ${row.name}, size: ${bytes.length}, err: $err');
+      return '图片复制失败';
+    }
+  }
+
+  Future<String?> _quickSaveCurrent(AttachmentRow row) async {
+    final bytes = await _actionBytes(row);
+    if (bytes == null) {
+      return '图片下载失败';
+    }
+    try {
+      final savedDir = await _readMeta?.call('saveDir');
+      final saved = await (_quickSave ?? quickSaveImage)(bytes, row.name,
+          savedDir: savedDir);
+      if (saved) {
+        return '已保存';
+      }
+    } catch (err) {
+      logError('fail, 图片快速保存失败转另存为, name: ${row.name}, err: $err');
+    }
+    return _saveCurrentAs(row, bytes: bytes);
+  }
+
+  Future<String?> _saveCurrentAs(AttachmentRow row, {Uint8List? bytes}) async {
+    final data = bytes ?? await _actionBytes(row);
+    if (data == null) {
+      return '图片下载失败';
+    }
+    try {
+      final path = await (_saveFileAs ?? saveAttachmentAs)(data, row.name);
+      if (path == null) {
+        return null;
+      }
+      final dir = saveDirOfPath(path);
+      if (dir != null) {
+        await _writeMeta?.call('saveDir', dir);
+      }
+      return '已保存';
+    } catch (err) {
+      logError('fail, 附件另存为失败, name: ${row.name}, err: $err');
+      return '保存失败';
+    }
+  }
+
+  Future<String?> _quickSaveAll() async {
+    final images = List.of(_gallery);
+    final savedDir = await _readMeta?.call('saveDir');
+    var ok = 0;
+    final failNames = <String>[];
+    for (final row in images) {
+      final bytes = await _actionBytes(row);
+      var saved = false;
+      if (bytes != null) {
+        try {
+          saved = await (_quickSave ?? quickSaveImage)(bytes, row.name,
+              savedDir: savedDir);
+        } catch (err) {
+          logError('fail, 保存全部图片单张失败, name: ${row.name}, err: $err');
+        }
+      }
+      if (saved) {
+        ok++;
+      } else {
+        failNames.add(row.name);
+      }
+    }
+    if (failNames.isEmpty) {
+      return '已保存 $ok 张图片';
+    }
+    logInfo('skip, 保存全部图片部分失败, total: ${images.length}, '
+        'ok: $ok, failNameL: $failNames');
+    return '已保存 $ok 张，失败 ${failNames.length} 张';
+  }
+
+  Future<String?> _deleteCurrent(AttachmentRow row) async {
+    final delete = _deleteImage;
+    if (delete == null) {
+      logInfo('skip, 未装配删除钩子, attachment: ${row.id}');
+      return null;
+    }
+    try {
+      await delete(row);
+    } catch (err) {
+      logError('fail, 删除附件失败, name: ${row.name}, err: $err');
+      return '删除失败';
+    }
+    if (!isOpen) {
+      return null;
+    }
+    final i = _gallery.indexWhere((x) => x.id == row.id);
+    if (i < 0) {
+      return null;
+    }
+    _gallery.removeAt(i);
+    if (_gallery.isEmpty) {
+      close();
+      return null;
+    }
+    if (_index > i) {
+      _index--;
+    } else if (_index >= _gallery.length) {
+      _index = _gallery.length - 1;
+    }
+    final next = _gallery[_index];
+    final Uint8List bytes;
+    try {
+      bytes = await _loadBytes!(next);
+    } catch (err) {
+      logError('fail, 删除后取下一张失败关窗, attachment: ${next.id}, err: $err');
+      close();
+      return null;
+    }
+    if (!isOpen) {
+      return null;
+    }
+    final size = _memory ?? imagePreviewDefaultSize(const Size(1200, 800));
+    await _transportOrNew.open(bytes, size, next.name,
+        index: _index, total: _gallery.length);
+    return null;
+  }
+
   Future<void> open(
     List<AttachmentRow> images,
     int initialIndex,
@@ -372,12 +604,13 @@ class ImagePreviewController {
     }
     final size = restore?.size ?? imagePreviewDefaultSize(viewport);
     _memory = size;
-    _gallery = images;
+    _gallery = List.of(images);
     _loadBytes = loadBytes;
     _index = initialIndex.clamp(0, images.length - 1);
     final transport = _transportOrNew;
     if (transport is WebPreviewTransport) {
       transport.installNavHandler(nav);
+      transport.installActionHandler(handleMenuAction);
     }
     await transport.open(
       initialBytes,
@@ -435,6 +668,10 @@ class ImagePreviewController {
     _writeMeta = null;
     _lastSavedBounds = null;
     _pendingBounds = null;
+    _deleteImage = null;
+    _quickSave = null;
+    _copyImage = null;
+    _saveFileAs = null;
     if (transport != null && transport.isOpen) {
       unawaited(transport.close());
     }

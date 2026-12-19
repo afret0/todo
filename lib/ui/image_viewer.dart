@@ -11,6 +11,7 @@ class ImagePreviewView extends StatefulWidget {
     this.index = 0,
     this.total = 1,
     this.onNav,
+    this.onMenuAction,
   });
 
   final Uint8List bytes;
@@ -18,16 +19,55 @@ class ImagePreviewView extends StatefulWidget {
   final int index;
   final int total;
   final ValueChanged<int>? onNav;
+  final Future<String?> Function(String action)? onMenuAction;
 
   @override
   State<ImagePreviewView> createState() => _ImagePreviewViewState();
 }
 
 class _ImagePreviewViewState extends State<ImagePreviewView> {
+  bool _acting = false;
+
   @override
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  Future<void> _menu(Offset pos) async {
+    final onMenuAction = widget.onMenuAction;
+    if (onMenuAction == null || _acting) {
+      return;
+    }
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy),
+      items: [
+        const PopupMenuItem(value: 'copy', child: Text('复制')),
+        const PopupMenuItem(value: 'quickSave', child: Text('保存')),
+        if (widget.total > 1)
+          const PopupMenuItem(value: 'quickSaveAll', child: Text('保存全部图片')),
+        const PopupMenuItem(value: 'save', child: Text('另存为')),
+        PopupMenuItem(
+            value: 'delete',
+            child: Text('删除',
+                style: TextStyle(color: Theme.of(context).colorScheme.error))),
+      ],
+    );
+    if (!mounted || action == null) {
+      return;
+    }
+    _acting = true;
+    try {
+      final message = await onMenuAction(action);
+      if (!mounted || message == null || message.isEmpty) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message), duration: const Duration(seconds: 2)));
+    } finally {
+      _acting = false;
+    }
   }
 
   @override
@@ -76,16 +116,20 @@ class _ImagePreviewViewState extends State<ImagePreviewView> {
       child: Stack(
         children: [
           Positioned.fill(
-            child: InteractiveViewer(
-              maxScale: 5,
-              child: SizedBox.expand(
-                child: Image.memory(
-                  widget.bytes,
-                  fit: BoxFit.contain,
-                  gaplessPlayback: true,
-                  errorBuilder: (_, _, _) => const Center(
-                    child: Text('[图片加载失败]',
-                        style: TextStyle(color: Colors.white54)),
+            child: GestureDetector(
+              onSecondaryTapUp: (d) => _menu(d.globalPosition),
+              onLongPressStart: (d) => _menu(d.globalPosition),
+              child: InteractiveViewer(
+                maxScale: 5,
+                child: SizedBox.expand(
+                  child: Image.memory(
+                    widget.bytes,
+                    fit: BoxFit.contain,
+                    gaplessPlayback: true,
+                    errorBuilder: (_, _, _) => const Center(
+                      child: Text('[图片加载失败]',
+                          style: TextStyle(color: Colors.white54)),
+                    ),
                   ),
                 ),
               ),

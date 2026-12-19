@@ -64,6 +64,13 @@ Future<void> main() async {
         deviceId: controller.deviceId!,
         onChanged: controller.markLocalChanged);
     await service.seedDefaultList();
+    if (_isDesktopNative || kIsWeb) {
+      imagePreview.installMenuActions(
+        deleteImage: service.deleteAttachment,
+        read: store.meta,
+        write: store.setMeta,
+      );
+    }
     runApp(TodoApp(
         controller: controller, service: service, appState: appState));
     unawaited(clearSelfQuarantine());

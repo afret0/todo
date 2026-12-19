@@ -36,6 +36,10 @@ class _ImagePreviewAppState extends State<ImagePreviewApp> {
         return null;
       });
     });
+    previewActionChannel.setMethodCallHandler((call) async => null).catchError(
+        (Object err) {
+      logError('fail, 预览窗菜单通道注册失败, err: $err');
+    });
   }
 
   static Map<String, dynamic> _parseArgs(String arguments) {
@@ -76,6 +80,17 @@ class _ImagePreviewAppState extends State<ImagePreviewApp> {
     });
   }
 
+  Future<String?> _requestMenuAction(String action) async {
+    try {
+      final result = await previewActionChannel
+          .invokeMethod<Map>('todo-menu', <String, dynamic>{'action': action});
+      return result?['message'] as String?;
+    } catch (err) {
+      logError('fail, 预览窗菜单动作请求失败, action: $action, err: $err');
+      return '操作失败';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -89,6 +104,7 @@ class _ImagePreviewAppState extends State<ImagePreviewApp> {
           index: _index,
           total: _total,
           onNav: _requestNav,
+          onMenuAction: _requestMenuAction,
         ),
       ),
     );
