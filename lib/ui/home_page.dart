@@ -920,8 +920,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       widget.appState.fontScale;
 
   Widget _taskCard(TaskRow t,
-      {required int accentIndex,
-      int? reorderIndex,
+      {int? reorderIndex,
       bool delayedDrag = false,
       String? listLabel}) {
     final scheme = Theme.of(context).colorScheme;
@@ -934,19 +933,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             t.myDayOn == service.todayMs ||
             listLabel != null);
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final card = Card(
+    final row = Material(
       key: ValueKey('task-${t.id}'),
-      clipBehavior: Clip.antiAlias,
-      color: dark ? TColors.taskCardDark : scheme.surfaceContainerLow,
+      type: MaterialType.transparency,
       child: InkWell(
         mouseCursor: WidgetStateMouseCursor.clickable,
-        borderRadius: BorderRadius.circular(TRadius.md),
         onTap: () => _openDetail(t.id),
-        child: _AccentStrip(
-          gradient: taskAccentGradient(accentIndex, dark: dark),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-                horizontal: TSpacing.sm, vertical: TSpacing.xs),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: TSpacing.lg),
+          child: Container(
+            decoration: BoxDecoration(
+              border:
+                  Border(bottom: BorderSide(color: scheme.outlineVariant)),
+            ),
+            padding: const EdgeInsets.symmetric(vertical: TSpacing.md),
             child: Row(children: [
               IconButton(
                 tooltip: '',
@@ -1032,9 +1032,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
     if (reorderIndex != null && delayedDrag) {
       return ReorderableDelayedDragStartListener(
-          key: ValueKey('task-${t.id}'), index: reorderIndex, child: card);
+          key: ValueKey('task-${t.id}'), index: reorderIndex, child: row);
     }
-    return card;
+    return row;
   }
 
   bool get _useNativeImagePreview =>
@@ -1285,15 +1285,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     children: [
                       for (var i = 0; i < active.length; i++)
                         _taskCard(active[i],
-                            accentIndex: i,
-                            reorderIndex: i,
-                            delayedDrag: mobile),
+                            reorderIndex: i, delayedDrag: mobile),
                     ],
                   )
                 else
                   for (var i = 0; i < active.length; i++)
                     _taskCard(active[i],
-                        accentIndex: i,
                         listLabel: searching ? _listTitles[active[i].listId] : null),
                 if (completed.isNotEmpty)
                   Padding(
@@ -1320,7 +1317,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   ),
                 if (_showCompleted)
                   for (var i = 0; i < completed.length; i++)
-                    _taskCard(completed[i], accentIndex: active.length + i),
+                    _taskCard(completed[i]),
               ],
             )),
           ),
@@ -1464,32 +1461,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ),
       ),
     );
-  }
-}
-
-class _AccentStrip extends StatelessWidget {
-  const _AccentStrip({required this.gradient, required this.child});
-
-  final LinearGradient gradient;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Stack(children: [
-      child,
-      Positioned(
-        left: 0,
-        top: 0,
-        bottom: 0,
-        width: TLayout.taskAccentWidth,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: gradient,
-            borderRadius: BorderRadius.circular(TLayout.taskAccentWidth / 2),
-          ),
-        ),
-      ),
-    ]);
   }
 }
 

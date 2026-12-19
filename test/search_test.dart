@@ -148,8 +148,11 @@ void main() {
     expect(find.text('牛奶旧券'), findsOneWidget);
     expect(find.text('采购'), findsOneWidget);
     expect(find.text('写周报'), findsNothing);
+    final purchaseRow = find
+        .ancestor(of: find.text('采购'), matching: find.byType(InkWell))
+        .first;
     expect(
-        find.descendant(of: find.byType(Card), matching: find.text('工作')),
+        find.descendant(of: purchaseRow, matching: find.text('工作')),
         findsOneWidget);
 
     final weeklyRow = await (db.select(db.task)
@@ -219,7 +222,7 @@ void main() {
     await tester.enterText(find.byType(TextField), '苹果');
     await tester.pump();
     expect(
-        find.descendant(of: find.byType(Card), matching: find.text('苹果')),
+        find.ancestor(of: find.text('苹果'), matching: find.byType(InkWell)),
         findsOneWidget);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);

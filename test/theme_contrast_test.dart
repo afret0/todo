@@ -44,19 +44,17 @@ void main() {
     });
   }
 
-  test('暗色任务卡标题对卡底 ≥7 且卡底比背景更深', () {
+  test('暗色任务标题对纸底 ≥7', () {
     expect(
-        contrastRatio(TColors.inkStrongDark, TColors.taskCardDark),
+        contrastRatio(TColors.inkStrongDark, TColors.paperDark),
         greaterThanOrEqualTo(7.0));
-    expect(contrastRatio(TColors.inkMutedDark, TColors.taskCardDark),
+    expect(contrastRatio(TColors.inkMutedDark, TColors.paperDark),
         greaterThanOrEqualTo(4.5));
-    expect(TColors.taskCardDark.computeLuminance(),
-        lessThan(TColors.paperDark.computeLuminance()));
   });
 
-  test('亮色任务卡标题对卡底 ≥7', () {
+  test('亮色任务标题对纸底 ≥7', () {
     final scheme = buildTodoTheme(dark: false).colorScheme;
-    expect(contrastRatio(scheme.onSurface, scheme.surfaceContainerLow),
+    expect(contrastRatio(scheme.onSurface, scheme.surface),
         greaterThanOrEqualTo(7.0));
   });
 

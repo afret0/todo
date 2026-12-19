@@ -21,7 +21,6 @@ class TLayout {
   static const double wideBreakpoint = 900;
   static const double rowMinHeight = 56;
   static const double taskThumbSize = 40;
-  static const double taskAccentWidth = 3;
   static const double formWidth = 480;
 }
 
@@ -43,7 +42,6 @@ class TColors {
   static const accentDark = Color(0xFF5EC9BC);
   static const onAccentDark = Color(0xFF10201D);
   static const dangerDark = Color(0xFFF87171);
-  static const taskCardDark = Color(0xFF0E0E11);
   static const inkStrongDark = Color(0xFFEFEDE6);
 
   static const paperLight = Color(0xFFF6F4F0);
@@ -258,20 +256,3 @@ ThemeData taskTextThemeOf(ThemeData theme,
   return theme.copyWith(
       textTheme: theme.textTheme.apply(fontSizeFactor: taskScale / appScale));
 }
-
-const double taskAccentHueStep = 45;
-
-Color taskAccentColor(int index, {required bool dark}) {
-  final hue = (index * taskAccentHueStep) % 360;
-  return HSVColor.fromAHSV(1, hue, 0.62, dark ? 0.72 : 0.55).toColor();
-}
-
-LinearGradient taskAccentGradient(int index, {required bool dark}) =>
-    LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [
-        taskAccentColor(index, dark: dark),
-        taskAccentColor(index + 1, dark: dark),
-      ],
-    );

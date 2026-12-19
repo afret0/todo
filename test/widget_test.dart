@@ -254,7 +254,7 @@ void main() {
     await tester.runAsync(() => db.close());
   });
 
-  testWidgets('缺省随机背景全区域透出且卡片实色圆角', (tester) async {
+  testWidgets('缺省随机背景全区域透出且任务行扁平无卡', (tester) async {
     final db = AppDb(NativeDatabase.memory());
     final store = DriftSyncStore(db);
     final controller = SyncController(store: store);
@@ -283,10 +283,20 @@ void main() {
     expect(appState.sidebarOpaque, isFalse);
     expect(appState.paneOpaque(true), isFalse);
     expect(find.byType(ShellBackground), findsOneWidget);
-    final cardFinder = find.byType(Card).first;
-    final card = tester.widget<Card>(cardFinder);
-    expect(card.color, TColors.taskCardDark);
-    expect(card.margin, isNull);
+    expect(find.byType(Card), findsNothing);
+    final row = find
+        .ancestor(of: find.text('背景任务'), matching: find.byType(InkWell))
+        .first;
+    final sep = tester
+        .widgetList<Container>(
+            find.descendant(of: row, matching: find.byType(Container)))
+        .firstWhere((c) =>
+            c.decoration is BoxDecoration &&
+            (c.decoration as BoxDecoration).border != null);
+    expect((sep.decoration as BoxDecoration).border!.bottom.color,
+        TColors.hairlineDark);
+    expect(tester.widget<Text>(find.text('背景任务')).style!.color,
+        TColors.inkStrongDark);
 
     controller.dispose();
     appState.dispose();
@@ -294,7 +304,7 @@ void main() {
     await tester.runAsync(() => db.close());
   });
 
-  testWidgets('任务卡标题超行截断, 行数设置即时生效且圆角卡间隙分隔', (tester) async {
+  testWidgets('任务标题超行截断, 行数设置即时生效且扁平行连续带发丝分隔', (tester) async {
     final db = AppDb(NativeDatabase.memory());
     final store = DriftSyncStore(db);
     final controller = SyncController(store: store);
@@ -329,16 +339,21 @@ void main() {
     expect(titleWidget.overflow, TextOverflow.ellipsis);
     expect(tester.getSize(titleFinder).height, closeTo(5 * 24.0, 0.5));
 
-    final card1 =
-        find.ancestor(of: titleFinder, matching: find.byType(Card)).first;
-    final card2 = find
-        .ancestor(of: find.text(secondTitle), matching: find.byType(Card))
+    final row1 =
+        find.ancestor(of: titleFinder, matching: find.byType(InkWell)).first;
+    final row2 = find
+        .ancestor(of: find.text(secondTitle), matching: find.byType(InkWell))
         .first;
-    final inner1 =
-        find.descendant(of: card1, matching: find.byType(InkWell)).first;
-    final inner2 =
-        find.descendant(of: card2, matching: find.byType(InkWell)).first;
-    expect(tester.getRect(inner2).top - tester.getRect(inner1).bottom, 8);
+    expect(tester.getRect(row2).top, tester.getRect(row1).bottom);
+    for (final row in [row1, row2]) {
+      final sep = tester
+          .widgetList<Container>(
+              find.descendant(of: row, matching: find.byType(Container)))
+          .firstWhere((c) =>
+              c.decoration is BoxDecoration &&
+              (c.decoration as BoxDecoration).border != null);
+      expect((sep.decoration as BoxDecoration).border!.bottom.width, 1);
+    }
     expect(find.byType(Divider), findsNothing);
 
     await appState.setTaskTitleLines(2);
@@ -355,7 +370,7 @@ void main() {
     await tester.runAsync(() => db.close());
   });
 
-  testWidgets('任务卡左缘光谱渐变竖线按显示位置且已完成同样带', (tester) async {
+  testWidgets('任务行无彩条无卡片, 已完成同样扁平', (tester) async {
     final db = AppDb(NativeDatabase.memory());
     final store = DriftSyncStore(db);
     final controller = SyncController(store: store);
@@ -383,32 +398,27 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump();
 
-    void expectStrip(String title, int index) {
-      final card = find
-          .ancestor(of: find.text(title), matching: find.byType(Card))
+    void expectFlat(String title) {
+      final row = find
+          .ancestor(of: find.text(title), matching: find.byType(InkWell))
           .first;
-      final cardWidget = tester.widget<Card>(card);
-      expect(cardWidget.clipBehavior, Clip.antiAlias);
-      expect(cardWidget.color, TColors.taskCardDark);
-      final strip = find
-          .descendant(
-              of: find
-                  .descendant(of: card, matching: find.byType(Positioned))
-                  .first,
-              matching: find.byType(DecoratedBox))
-          .first;
-      final decoration =
-          tester.widget<DecoratedBox>(strip).decoration as BoxDecoration;
-      expect(decoration.gradient, taskAccentGradient(index, dark: true));
-      expect(decoration.borderRadius, BorderRadius.circular(1.5));
-      expect(tester.getSize(strip).width, TLayout.taskAccentWidth);
+      expect(find.descendant(of: row, matching: find.byType(Positioned)),
+          findsNothing);
+      for (final box in tester.widgetList<DecoratedBox>(
+          find.descendant(of: row, matching: find.byType(DecoratedBox)))) {
+        final decoration = box.decoration;
+        if (decoration is BoxDecoration) {
+          expect(decoration.gradient, isNull);
+        }
+      }
     }
 
-    expectStrip('甲', 0);
+    expect(find.byType(Card), findsNothing);
+    expectFlat('甲');
     await tester.tap(find.textContaining('已完成'));
     await tester.pump();
     await tester.pump();
-    expectStrip('乙', 1);
+    expectFlat('乙');
 
     controller.dispose();
     appState.dispose();
