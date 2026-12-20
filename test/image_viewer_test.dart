@@ -468,6 +468,9 @@ void main() {
       expect(find.text('保存全部图片'), findsOneWidget);
       expect(find.text('另存为'), findsOneWidget);
       expect(find.text('删除'), findsNothing);
+      expect(
+          tester.getTopLeft(find.text('保存')).dy,
+          lessThan(tester.getTopLeft(find.text('复制')).dy));
 
       await tester.tap(find.text('复制'));
       await tester.pumpAndSettle();

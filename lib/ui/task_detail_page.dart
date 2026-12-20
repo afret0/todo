@@ -21,6 +21,7 @@ import '../state/app_state.dart';
 import '../state/sync_controller.dart';
 import 'format.dart';
 import 'image_gallery_page.dart';
+import 'image_menu.dart';
 import 'image_preview_controller.dart';
 import 'theme.dart';
 
@@ -797,20 +798,19 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     final action = await showMenu<String>(
       context: context,
       position: RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy),
-      items: [
-        if (isImage) ...[
-          const PopupMenuItem(value: 'copy', child: Text('复制')),
-          const PopupMenuItem(value: 'quickSave', child: Text('保存')),
-          if (_attachments.where((x) => isImageName(x.name)).length > 1)
-            const PopupMenuItem(value: 'quickSaveAll', child: Text('保存全部图片')),
-        ] else
-          const PopupMenuItem(value: 'open', child: Text('打开')),
-        const PopupMenuItem(value: 'save', child: Text('另存为')),
-        PopupMenuItem(
-            value: 'delete',
-            child: Text('删除',
-                style: TextStyle(color: Theme.of(context).colorScheme.error))),
-      ],
+      items: isImage
+          ? imageMenuItems(context,
+              showSaveAll:
+                  _attachments.where((x) => isImageName(x.name)).length > 1)
+          : [
+              const PopupMenuItem(value: 'open', child: Text('打开')),
+              const PopupMenuItem(value: 'save', child: Text('另存为')),
+              PopupMenuItem(
+                  value: 'delete',
+                  child: Text('删除',
+                      style: TextStyle(
+                          color: Theme.of(context).colorScheme.error))),
+            ],
     );
     if (!mounted || action == null) {
       return;

@@ -9,7 +9,9 @@ import '../core/app_log.dart';
 import '../core/clipboard_image.dart';
 import '../core/file_actions.dart';
 import '../core/file_drop.dart';
+import '../core/image_copy.dart';
 import '../core/image_paste.dart';
+import '../core/quick_save.dart';
 import '../core/share_images.dart';
 import '../data/db.dart';
 import '../data/todo_service.dart';
@@ -19,6 +21,7 @@ import '../update/update_flow.dart';
 import 'brand_mark.dart';
 import 'format.dart';
 import 'image_gallery_page.dart';
+import 'image_menu.dart';
 import 'image_preview_controller.dart';
 import 'settings_page.dart';
 import 'shell_background.dart';
@@ -33,6 +36,9 @@ class HomePage extends StatefulWidget {
       required this.appState,
       this.readClipboardImage,
       this.pickImages,
+      this.quickSave,
+      this.copyImage,
+      this.saveFileAs,
       this.openImagePreview});
 
   final SyncController controller;
@@ -40,6 +46,9 @@ class HomePage extends StatefulWidget {
   final AppState appState;
   final ReadClipboardImageFn? readClipboardImage;
   final PickAttachmentsFn? pickImages;
+  final QuickImageSaveFn? quickSave;
+  final WriteClipboardImageFn? copyImage;
+  final SaveAttachmentAsFn? saveFileAs;
   final VoidCallback? openImagePreview;
 
   @override
@@ -77,6 +86,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   String? _stagedView;
   String? _stagedListId;
   bool _pickingImages = false;
+  bool _thumbMenuActing = false;
   String? _seenError;
   int? _seenSyncAt;
   String? _hoverListId;
@@ -1004,6 +1014,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   loadBytes: () =>
                       widget.controller.ensureBlob(images.first.blobHash),
                   onTap: () => _openTaskImages(t),
+                  onMenu: (pos) => _thumbMenu(t, pos),
                 ),
               IconButton(
                 tooltip: '',
@@ -1107,12 +1118,180 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         images: images,
         initialIndex: 0,
         loadBytes: (row) => widget.controller.ensureBlob(row.blobHash),
+        quickSave: widget.quickSave,
+        copyImage: widget.copyImage,
+        saveFileAs: widget.saveFileAs,
         deleteImage: widget.service.deleteAttachment,
         readSavedDir: () => widget.controller.store.meta('saveDir'),
         writeSavedDir: (dir) =>
             widget.controller.store.setMeta('saveDir', dir),
       ),
     ));
+  }
+
+  Future<Uint8List?> _thumbActionBytes(AttachmentRow a) async {
+    try {
+      return await widget.controller.ensureBlob(a.blobHash);
+    } catch (err) {
+      logError('fail, 缩略图菜单取图片字节失败, name: ${a.name}, err: $err');
+      _snack('图片下载失败');
+      return null;
+    }
+  }
+
+  Future<void> _thumbMenu(TaskRow t, Offset pos) async {
+    final images = _taskImages[t.id] ?? const <AttachmentRow>[];
+    if (_thumbMenuActing || images.isEmpty) {
+      return;
+    }
+    final a = images.first;
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy),
+      items: imageMenuItems(context, showSaveAll: images.length > 1),
+    );
+    if (!mounted || action == null) {
+      return;
+    }
+    _thumbMenuActing = true;
+    try {
+      switch (action) {
+        case 'copy':
+          await _thumbCopy(a);
+        case 'quickSave':
+          await _thumbQuickSave(a);
+        case 'quickSaveAll':
+          await _thumbQuickSaveAll(images);
+        case 'save':
+          await _thumbSaveAs(a);
+        case 'delete':
+          await _thumbDelete(a);
+      }
+    } finally {
+      _thumbMenuActing = false;
+    }
+  }
+
+  Future<void> _thumbCopy(AttachmentRow a) async {
+    final bytes = await _thumbActionBytes(a);
+    if (bytes == null || !mounted) {
+      return;
+    }
+    try {
+      await (widget.copyImage ?? writeClipboardImage)(bytes);
+      _snack('图片已复制');
+    } catch (err) {
+      logError('fail, 缩略图复制失败, name: ${a.name}, size: ${bytes.length}, err: $err');
+      _snack('图片复制失败');
+    }
+  }
+
+  Future<void> _thumbQuickSave(AttachmentRow a) async {
+    final bytes = await _thumbActionBytes(a);
+    if (bytes == null || !mounted) {
+      return;
+    }
+    try {
+      final savedDir = await widget.controller.store.meta('saveDir');
+      final saved = await (widget.quickSave ?? quickSaveImage)(bytes, a.name,
+          savedDir: savedDir);
+      if (!mounted) {
+        return;
+      }
+      if (saved) {
+        _snack('已保存');
+        return;
+      }
+    } catch (err) {
+      logError('fail, 缩略图快速保存失败转另存为, name: ${a.name}, err: $err');
+      if (!mounted) {
+        return;
+      }
+    }
+    await _thumbSaveAs(a, bytes: bytes);
+  }
+
+  Future<void> _thumbSaveAs(AttachmentRow a, {Uint8List? bytes}) async {
+    final data = bytes ?? await _thumbActionBytes(a);
+    if (data == null || !mounted) {
+      return;
+    }
+    try {
+      final path = await (widget.saveFileAs ?? saveAttachmentAs)(data, a.name);
+      if (path == null) {
+        return;
+      }
+      final dir = saveDirOfPath(path);
+      if (dir != null) {
+        await widget.controller.store.setMeta('saveDir', dir);
+      }
+      _snack('已保存');
+    } catch (err) {
+      logError('fail, 缩略图另存为失败, name: ${a.name}, err: $err');
+      _snack('保存失败');
+    }
+  }
+
+  Future<void> _thumbQuickSaveAll(List<AttachmentRow> images) async {
+    final all = List.of(images);
+    final savedDir = await widget.controller.store.meta('saveDir');
+    var ok = 0;
+    final failNames = <String>[];
+    for (final a in all) {
+      Uint8List? bytes;
+      try {
+        bytes = await widget.controller.ensureBlob(a.blobHash);
+      } catch (err) {
+        logError('fail, 缩略图保存全部取字节失败, name: ${a.name}, err: $err');
+      }
+      var saved = false;
+      if (bytes != null && mounted) {
+        try {
+          saved = await (widget.quickSave ?? quickSaveImage)(bytes, a.name,
+              savedDir: savedDir);
+        } catch (err) {
+          logError('fail, 缩略图保存全部单张失败, name: ${a.name}, err: $err');
+        }
+      }
+      if (saved) {
+        ok++;
+      } else {
+        failNames.add(a.name);
+      }
+      if (!mounted) {
+        return;
+      }
+    }
+    if (failNames.isEmpty) {
+      _snack('已保存 $ok 张图片');
+      return;
+    }
+    logInfo('skip, 缩略图保存全部部分失败, total: ${all.length}, '
+        'ok: $ok, failNameL: $failNames');
+    _snack('已保存 $ok 张，失败 ${failNames.length} 张');
+  }
+
+  Future<void> _thumbDelete(AttachmentRow a) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        content: Text('删除附件「${a.name}」？'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消')),
+          FilledButton(
+              style: FilledButton.styleFrom(
+                  backgroundColor: Theme.of(ctx).colorScheme.error),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('删除')),
+        ],
+      ),
+    );
+    if (!(ok ?? false) || !mounted) {
+      return;
+    }
+    await widget.service.deleteAttachment(a);
   }
 
   static final ScrollBehavior _refreshScrollBehavior =
@@ -1471,13 +1650,15 @@ class _TaskThumb extends StatefulWidget {
       required this.count,
       required this.canLoad,
       required this.loadBytes,
-      required this.onTap});
+      required this.onTap,
+      this.onMenu});
 
   final AttachmentRow attachment;
   final int count;
   final bool canLoad;
   final Future<Uint8List> Function() loadBytes;
   final VoidCallback onTap;
+  final void Function(Offset pos)? onMenu;
 
   @override
   State<_TaskThumb> createState() => _TaskThumbState();
@@ -1547,6 +1728,12 @@ class _TaskThumbState extends State<_TaskThumb> {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
+          onLongPressStart: widget.onMenu == null
+              ? null
+              : (d) => widget.onMenu!(d.globalPosition),
+          onSecondaryTapUp: widget.onMenu == null
+              ? null
+              : (d) => widget.onMenu!(d.globalPosition),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(TRadius.sm),
             child: SizedBox(

@@ -1,10 +1,14 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:todo/core/file_actions.dart';
+import 'package:todo/core/image_copy.dart';
+import 'package:todo/core/quick_save.dart';
 import 'package:todo/data/db.dart';
 import 'package:todo/data/drift_store.dart';
 import 'package:todo/data/todo_service.dart';
@@ -97,13 +101,20 @@ void main() {
       await tester.runAsync(() => db.close());
     }
 
-    void pumpHome(WidgetTester tester, {VoidCallback? openImagePreview}) {
+    void pumpHome(WidgetTester tester,
+        {VoidCallback? openImagePreview,
+        QuickImageSaveFn? quickSave,
+        WriteClipboardImageFn? copyImage,
+        SaveAttachmentAsFn? saveFileAs}) {
       tester.pumpWidget(MaterialApp(
         theme: buildTodoTheme(dark: true),
         home: HomePage(
             controller: controller,
             service: service,
             appState: appState,
+            quickSave: quickSave,
+            copyImage: copyImage,
+            saveFileAs: saveFileAs,
             openImagePreview: openImagePreview),
       ));
     }
@@ -177,6 +188,144 @@ void main() {
 
       expect(find.byKey(ValueKey('task-thumb-$taskId')), findsNothing);
 
+      await teardown(tester);
+    });
+
+    testWidgets('长按缩略图弹菜单不触发拖动, 安卓保存在复制前, 复制走注入缝',
+        (tester) async {
+      await initHarness(tester);
+      await tester.runAsync(() => service.addAttachment(
+          taskId: taskId, name: 'a.png', bytes: pngBytes));
+      final copied = <int>[];
+      pumpHome(tester, copyImage: (bytes) async => copied.add(bytes.length));
+      await settle(tester);
+      await settle(tester);
+
+      await tester.longPress(find.byKey(ValueKey('task-thumb-$taskId')));
+      await tester.pumpAndSettle();
+      expect(find.text('保存'), findsOneWidget);
+      expect(find.text('保存全部图片'), findsNothing);
+      expect(
+          tester.getTopLeft(find.text('保存')).dy,
+          lessThan(tester.getTopLeft(find.text('复制')).dy));
+      expect(
+          tester.getTopLeft(find.text('复制')).dy,
+          lessThan(tester.getTopLeft(find.text('另存为')).dy));
+
+      await tester.tap(find.text('复制'));
+      await settle(tester);
+      await settle(tester);
+      expect(copied, [pngBytes.length]);
+      expect(find.text('图片已复制'), findsOneWidget);
+
+      await teardown(tester);
+    });
+
+    testWidgets('保存走快速保存缝, 失败转另存为并记目录', (tester) async {
+      await initHarness(tester);
+      await tester.runAsync(() => service.addAttachment(
+          taskId: taskId, name: 'a.png', bytes: pngBytes));
+      final savedAs = <String>[];
+      pumpHome(tester, quickSave: (b, name, {savedDir}) async => false,
+          saveFileAs: (b, name) async {
+        savedAs.add(name);
+        return '/picked/$name';
+      });
+      await settle(tester);
+      await settle(tester);
+
+      await tester.longPress(find.byKey(ValueKey('task-thumb-$taskId')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await settle(tester);
+      await settle(tester);
+
+      expect(savedAs, ['a.png']);
+      expect(await store.meta('saveDir'), '/picked');
+      expect(find.text('已保存'), findsOneWidget);
+
+      await teardown(tester);
+    });
+
+    testWidgets('保存全部图片按显示顺序走缝', (tester) async {
+      await initHarness(tester);
+      await tester.runAsync(() async {
+        await service.addAttachment(
+            taskId: taskId, name: 'a.png', bytes: pngBytes);
+        await service.addAttachment(
+            taskId: taskId, name: 'b.png', bytes: pngBytes);
+      });
+      final saved = <String>[];
+      pumpHome(tester, quickSave: (b, name, {savedDir}) async {
+        saved.add(name);
+        return true;
+      });
+      await settle(tester);
+      await settle(tester);
+
+      await tester.longPress(find.byKey(ValueKey('task-thumb-$taskId')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存全部图片'));
+      await settle(tester);
+      await settle(tester);
+
+      expect(saved, ['a.png', 'b.png']);
+      expect(find.text('已保存 2 张图片'), findsOneWidget);
+
+      await teardown(tester);
+    });
+
+    testWidgets('删除先确认, 确认后缩略图消失', (tester) async {
+      await initHarness(tester);
+      await tester.runAsync(() => service.addAttachment(
+          taskId: taskId, name: 'a.png', bytes: pngBytes));
+      pumpHome(tester);
+      await settle(tester);
+      await settle(tester);
+
+      await tester.longPress(find.byKey(ValueKey('task-thumb-$taskId')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('删除'));
+      await tester.pumpAndSettle();
+      expect(find.text('删除附件「a.png」？'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, '删除'));
+      await settle(tester);
+      await settle(tester);
+      expect(find.byKey(ValueKey('task-thumb-$taskId')), findsNothing);
+
+      await teardown(tester);
+    });
+
+    testWidgets('桌面右键缩略图弹菜单且复制第一, 另存为走缝', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      await initHarness(tester);
+      await tester.runAsync(() => service.addAttachment(
+          taskId: taskId, name: 'a.png', bytes: pngBytes));
+      final savedAs = <String>[];
+      pumpHome(tester, saveFileAs: (b, name) async {
+        savedAs.add(name);
+        return '/picked/$name';
+      });
+      await settle(tester);
+      await settle(tester);
+
+      await tester.tap(find.byKey(ValueKey('task-thumb-$taskId')),
+          buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      expect(
+          tester.getTopLeft(find.text('复制')).dy,
+          lessThan(tester.getTopLeft(find.text('保存')).dy));
+
+      await tester.tap(find.text('另存为'));
+      await settle(tester);
+      await settle(tester);
+      expect(savedAs, ['a.png']);
+      expect(await store.meta('saveDir'), '/picked');
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 20));
+      debugDefaultTargetPlatformOverride = null;
       await teardown(tester);
     });
   });

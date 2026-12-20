@@ -7,6 +7,7 @@ import '../core/file_actions.dart';
 import '../core/image_copy.dart';
 import '../core/quick_save.dart';
 import '../data/db.dart';
+import 'image_menu.dart';
 
 class ImageGalleryPage extends StatefulWidget {
   const ImageGalleryPage({
@@ -238,19 +239,9 @@ class _ImageGalleryPageState extends State<ImageGalleryPage> {
     final action = await showMenu<String>(
       context: context,
       position: RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy),
-      items: [
-        const PopupMenuItem(value: 'copy', child: Text('复制')),
-        const PopupMenuItem(value: 'quickSave', child: Text('保存')),
-        if (_images.length > 1)
-          const PopupMenuItem(value: 'quickSaveAll', child: Text('保存全部图片')),
-        const PopupMenuItem(value: 'save', child: Text('另存为')),
-        if (widget.deleteImage != null)
-          PopupMenuItem(
-              value: 'delete',
-              child: Text('删除',
-                  style:
-                      TextStyle(color: Theme.of(context).colorScheme.error))),
-      ],
+      items: imageMenuItems(context,
+          showSaveAll: _images.length > 1,
+          showDelete: widget.deleteImage != null),
     );
     if (!mounted || action == null) {
       return;

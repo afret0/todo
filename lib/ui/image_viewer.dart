@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'image_menu.dart';
+
 const Color imageViewerBackground = Color(0xFF111111);
 
 class ImagePreviewView extends StatefulWidget {
@@ -42,17 +44,7 @@ class _ImagePreviewViewState extends State<ImagePreviewView> {
     final action = await showMenu<String>(
       context: context,
       position: RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy),
-      items: [
-        const PopupMenuItem(value: 'copy', child: Text('复制')),
-        const PopupMenuItem(value: 'quickSave', child: Text('保存')),
-        if (widget.total > 1)
-          const PopupMenuItem(value: 'quickSaveAll', child: Text('保存全部图片')),
-        const PopupMenuItem(value: 'save', child: Text('另存为')),
-        PopupMenuItem(
-            value: 'delete',
-            child: Text('删除',
-                style: TextStyle(color: Theme.of(context).colorScheme.error))),
-      ],
+      items: imageMenuItems(context, showSaveAll: widget.total > 1),
     );
     if (!mounted || action == null) {
       return;

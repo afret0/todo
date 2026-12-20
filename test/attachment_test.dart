@@ -435,10 +435,10 @@ void main() {
       await tester.longPress(find.byType(Image).first);
       await tester.pumpAndSettle();
       expect(
-          tester.getTopLeft(find.text('复制')).dy,
-          lessThan(tester.getTopLeft(find.text('保存')).dy));
-      expect(
           tester.getTopLeft(find.text('保存')).dy,
+          lessThan(tester.getTopLeft(find.text('复制')).dy));
+      expect(
+          tester.getTopLeft(find.text('复制')).dy,
           lessThan(tester.getTopLeft(find.text('保存全部图片')).dy));
       expect(
           tester.getTopLeft(find.text('保存全部图片')).dy,
