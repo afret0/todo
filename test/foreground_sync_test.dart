@@ -188,6 +188,38 @@ void main() {
       await teardown(tester);
     });
 
+    testWidgets('自动轮成功不弹提示, 手动轮成功弹悬浮窄条', (tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await initHarness(tester);
+      await service.addTask(listId: 'default', title: '启动前推送');
+      pumpHome(tester);
+      await settle(tester);
+
+      expect(controller.lastTrigger, '启动');
+      expect(controller.lastReport!.pushed, greaterThan(0));
+      expect(find.textContaining('同步完成'), findsNothing);
+
+      await service.addTask(listId: 'default', title: '手动前推送');
+      await tester.tap(find.byIcon(Icons.sync));
+      await settle(tester);
+
+      expect(controller.lastTrigger, '手动');
+      expect(find.textContaining('同步完成 ↑'), findsOneWidget);
+      final snack = tester.widget<SnackBar>(find.byType(SnackBar));
+      expect(snack.behavior, SnackBarBehavior.floating);
+      final left = tester.getTopLeft(find.textContaining('同步完成 ↑')).dx;
+      expect(left, greaterThan(TLayout.sidebarWidth));
+
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('同步完成'), findsNothing);
+
+      await teardown(tester);
+    });
+
     testWidgets('轮内变更防重入跳过后自动补跑一轮', (tester) async {
       await initHarness(tester);
       pumpHome(tester);

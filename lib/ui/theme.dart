@@ -22,6 +22,7 @@ class TLayout {
   static const double rowMinHeight = 56;
   static const double taskThumbSize = 40;
   static const double formWidth = 480;
+  static const double syncToastWidth = 300;
 }
 
 class TMotion {

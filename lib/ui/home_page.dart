@@ -205,7 +205,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (c.lastError != null && c.lastError != _seenError) {
       if (c.lastTrigger == '手动' || c.lastTrigger == '下拉') {
         _seenError = c.lastError;
-        _snack('同步失败：${c.lastError}');
+        _syncSnack('同步失败：${c.lastError}');
       } else {
         logInfo(
             'skip, 自动同步失败不弹提示仅记日志, trigger: ${c.lastTrigger}, err: ${c.lastError}');
@@ -214,8 +214,30 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         c.lastSyncAt != _seenSyncAt &&
         c.lastReport!.pushed + c.lastReport!.pulled > 0) {
       _seenSyncAt = c.lastSyncAt;
-      _snack('同步完成 ↑${c.lastReport!.pushed} ↓${c.lastReport!.pulled}');
+      if (c.lastTrigger == '手动' || c.lastTrigger == '下拉') {
+        _syncSnack('同步完成 ↑${c.lastReport!.pushed} ↓${c.lastReport!.pulled}');
+      } else {
+        logInfo(
+            'skip, 自动同步成功不弹提示仅记日志, trigger: ${c.lastTrigger}, pushed: ${c.lastReport!.pushed}, pulled: ${c.lastReport!.pulled}');
+      }
     }
+  }
+
+  void _syncSnack(String msg) {
+    if (!mounted) {
+      return;
+    }
+    final width = MediaQuery.sizeOf(context).width;
+    final left = width - TLayout.syncToastWidth - TSpacing.lg;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg),
+      duration: const Duration(seconds: 2),
+      behavior: SnackBarBehavior.floating,
+      margin: EdgeInsets.only(
+          left: left > TSpacing.lg ? left : TSpacing.lg,
+          right: TSpacing.lg,
+          bottom: TSpacing.lg),
+    ));
   }
 
   void _snack(String msg) {
