@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo/ui/theme.dart';
 import 'package:todo/ui/update_dialog.dart';
+import 'package:todo/update/update_apply.dart';
 import 'package:todo/update/update_checker.dart';
 import 'package:todo/update/update_download.dart';
 
@@ -206,5 +207,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(attempts, 3);
     expect(find.text('更新失败，点立即更新重试，或打开下载页'), findsOneWidget);
+  });
+
+  testWidgets('替换被系统拒绝时提示 App 管理授权并可重试', (tester) async {
+    final manager = SilentUpdateDownload(
+      installSupported: true,
+      existingCheck: (n, s) async => null,
+      mirrorResolve: (version, a) async => null,
+      downloader: (url, name,
+              {required onProgress, required isCancelled}) async =>
+          '/tmp/fake.dmg',
+    );
+    SilentUpdateDownload.instance = manager;
+    UpdateDialog.installOverride = (path) async =>
+        throw const UpdateReplaceException('「mv」exit 1: Operation not permitted');
+    addTearDown(() {
+      SilentUpdateDownload.instance = SilentUpdateDownload();
+      UpdateDialog.installOverride = null;
+    });
+    manager.ensureStarted(release);
+    await manager.waitReady();
+    await tester.pumpWidget(wrap(UpdateDialog(store: store, release: release)));
+    await tester.pump();
+    await tester.tap(find.text('立即更新'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('替换应用被系统拒绝'), findsOneWidget);
+    expect(find.textContaining('App 管理'), findsOneWidget);
+    expect(find.text('立即更新'), findsOneWidget);
   });
 }

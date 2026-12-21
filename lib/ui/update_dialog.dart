@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app_version.dart';
 import '../core/app_log.dart';
 import '../sync/store.dart';
+import '../update/update_apply.dart';
 import '../update/update_checker.dart';
 import '../update/update_download.dart';
 import '../update/update_installer.dart';
@@ -121,7 +122,11 @@ class _UpdateDialogState extends State<UpdateDialog> {
       setState(() {
         _downloading = false;
         _installing = false;
-        _error = _cancelled ? null : '更新失败，点立即更新重试，或打开下载页';
+        _error = _cancelled
+            ? null
+            : err is UpdateReplaceException
+                ? '替换应用被系统拒绝（${err.message}）。若弹出「App 管理」授权请允许，然后点立即更新重试；也可打开下载页手动安装'
+                : '更新失败，点立即更新重试，或打开下载页';
       });
     }
   }

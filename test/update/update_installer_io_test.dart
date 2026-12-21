@@ -119,17 +119,95 @@ void main() {
     expect(macAppBundlePath('/usr/bin/todo'), isNull);
   });
 
-  test('mac 替换脚本在 cp 后 open 前清隔离', () {
-    final script = macInstallScript(pid: 42, stagingPath: '/tmp/stage');
-    final cp =
-        script.indexOf('cp -R "/tmp/stage/todo.app" /Applications/todo.app');
-    final clear = script
-        .indexOf('xattr -dr com.apple.quarantine /Applications/todo.app');
-    final open = script.indexOf('open /Applications/todo.app');
-    expect(cp, greaterThanOrEqualTo(0));
-    expect(clear, greaterThan(cp));
-    expect(open, greaterThan(clear));
+  test('mac 重启脚本只等退出后 open 并清理, 替换不在脚本里', () {
+    final script = macInstallScript(
+        pid: 42, stagingPath: '/tmp/stage', target: '/Applications/todo.app');
     expect(script, contains('while kill -0 42'));
+    expect(script, contains('open "/Applications/todo.app"'));
     expect(script, contains('rm -rf "/tmp/stage"'));
+    expect(script, isNot(contains('rm -rf /Applications')));
+    expect(script, isNot(contains('cp -R')));
+  });
+
+  test('macInstallSwapPaths 先拷新包到旁路再两步 mv 换包', () {
+    final swap = macInstallSwapPaths(
+        target: '/Applications/todo.app',
+        stagingPath: '/tmp/stage',
+        suffix: 't1');
+    expect(swap.commands, [
+      ['cp', '-R', '/tmp/stage/todo.app', '/Applications/todo.app.new'],
+      ['mv', '/Applications/todo.app', '/tmp/stage/old-t1.app'],
+      ['mv', '/Applications/todo.app.new', '/Applications/todo.app'],
+    ]);
+  });
+
+  group('runMacInstallSwap', () {
+    late MacInstallSwap swap;
+    late List<List<String>> calls;
+
+    setUp(() {
+      swap = macInstallSwapPaths(
+          target: '${tempDir.path}/todo.app',
+          stagingPath: '${tempDir.path}/stage',
+          suffix: 't1');
+      calls = [];
+    });
+
+    test('成功按序执行三步返回 null', () async {
+      final fail = await runMacInstallSwap(swap, run: (exe, args) async {
+        calls.add([exe, ...args]);
+        return ProcessResult(1, 0, '', '');
+      });
+      expect(fail, isNull);
+      expect(calls, swap.commands);
+    });
+
+    test('拷新包被拒不动旧包', () async {
+      final fail = await runMacInstallSwap(swap, run: (exe, args) async {
+        calls.add([exe, ...args]);
+        return ProcessResult(1, 1, '', 'Operation not permitted');
+      });
+      expect(fail, contains('cp'));
+      expect(fail, contains('Operation not permitted'));
+      expect(calls, [swap.commands.first]);
+    });
+
+    test('移走旧包被拒时旧包仍在, 只清理半成品新包', () async {
+      Directory(swap.target).createSync(recursive: true);
+      Directory(swap.incoming).createSync(recursive: true);
+      final fail = await runMacInstallSwap(swap, run: (exe, args) async {
+        calls.add([exe, ...args]);
+        if (exe == 'mv' && args.first == swap.target) {
+          return ProcessResult(1, 1, '', 'Operation not permitted');
+        }
+        return ProcessResult(1, 0, '', '');
+      });
+      expect(fail, contains('mv'));
+      expect(calls, [
+        swap.commands[0],
+        swap.commands[1],
+        ['rm', '-rf', swap.incoming],
+      ]);
+    });
+
+    test('新包就位被拒时回滚旧包并清理半成品', () async {
+      Directory(swap.retired).createSync(recursive: true);
+      Directory(swap.incoming).createSync(recursive: true);
+      final fail = await runMacInstallSwap(swap, run: (exe, args) async {
+        calls.add([exe, ...args]);
+        if (exe == 'mv' && args.first == swap.incoming) {
+          return ProcessResult(1, 1, '', 'Operation not permitted');
+        }
+        return ProcessResult(1, 0, '', '');
+      });
+      expect(fail, contains('mv'));
+      expect(calls, [
+        swap.commands[0],
+        swap.commands[1],
+        swap.commands[2],
+        ['mv', swap.retired, swap.target],
+        ['rm', '-rf', swap.incoming],
+      ]);
+    });
   });
 }
