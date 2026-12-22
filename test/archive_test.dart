@@ -94,10 +94,14 @@ void main() {
       await settle(tester);
 
       expect(find.text('阿里云优化'), findsNothing);
-      expect(find.byIcon(Icons.archive_outlined), findsOneWidget);
-      final archiveRect = tester.getRect(
-          find.widgetWithIcon(IconButton, Icons.archive_outlined));
+      final entry = find.text('已归档');
+      expect(entry, findsOneWidget);
+      final archiveRect = tester.getRect(entry);
       expect(archiveRect.right, lessThanOrEqualTo(TLayout.sidebarWidth));
+      expect(archiveRect.top,
+          greaterThan(tester.getRect(find.text('新建清单')).bottom));
+      expect(find.widgetWithIcon(IconButton, Icons.archive_outlined),
+          findsNothing);
 
       await tester.tap(find.byIcon(Icons.home_outlined));
       await settle(tester);
@@ -139,7 +143,7 @@ void main() {
       await settle(tester);
 
       expect(find.text('阿里云优化'), findsNothing);
-      await tester.tap(find.byIcon(Icons.archive_outlined));
+      await tester.tap(find.text('已归档'));
       await tester.pumpAndSettle();
       expect(find.byType(ArchivedListsPage), findsOneWidget);
       expect(find.text('阿里云优化'), findsOneWidget);
@@ -149,7 +153,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ArchivedListsPage), findsNothing);
 
-      await tester.tap(find.byIcon(Icons.archive_outlined));
+      await tester.tap(find.text('已归档'));
       await tester.pumpAndSettle();
       await tester.longPress(find.text('阿里云优化'));
       await tester.pumpAndSettle();
@@ -171,7 +175,7 @@ void main() {
       pumpHome(tester);
       await settle(tester);
 
-      await tester.tap(find.byIcon(Icons.archive_outlined));
+      await tester.tap(find.text('已归档'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('阿里云优化'));
       await tester.pumpAndSettle();

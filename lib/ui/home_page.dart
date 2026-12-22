@@ -972,6 +972,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 label: '新建清单',
                 selected: false,
                 onTap: _newList),
+            if (_archivedCount > 0)
+              _navTile(
+                  icon: Icons.archive_outlined,
+                  label: '已归档',
+                  selected: false,
+                  onTap: _openArchived),
             ],
           )),
             Padding(
@@ -995,16 +1001,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   onPressed: _openSettings,
                   icon: const Icon(Icons.settings_outlined),
                 ),
-                if (_archivedCount > 0)
-                  Semantics(
-                    button: true,
-                    label: '已归档',
-                    child: IconButton(
-                      tooltip: '',
-                      onPressed: _openArchived,
-                      icon: const Icon(Icons.archive_outlined),
-                    ),
-                  ),
               ]),
             ),
           ]),
