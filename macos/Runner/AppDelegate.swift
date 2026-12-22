@@ -9,12 +9,16 @@ class AppDelegate: FlutterAppDelegate {
   private var previewChannel: FlutterMethodChannel?
   private var previewObservers: [NSObjectProtocol] = []
   private var previewBoundsTimer: Timer?
+  private var backgroundActivity: NSObjectProtocol?
 
   private static let handoffPasteboard = NSPasteboard(
     name: NSPasteboard.Name("com.afreto.todo.share"))
   private static let handoffType = NSPasteboard.PasteboardType("com.afreto.todo.shared-images")
 
   override func applicationDidFinishLaunching(_ notification: Notification) {
+    backgroundActivity = ProcessInfo.processInfo.beginActivity(
+      options: .userInitiatedAllowingIdleSystemSleep,
+      reason: "后台同步与更新下载需保持运行, 禁用 App Nap")
     if let controller = mainFlutterWindow?.contentViewController as? FlutterViewController {
       let shareChannel = FlutterMethodChannel(
         name: "todo/share",
