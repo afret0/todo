@@ -27,6 +27,7 @@ class SyncController extends ChangeNotifier {
   final SyncStore store;
   final SyncBackend Function(SyncConfig) _backendFactory;
   final Future<void> Function()? roundStall;
+  Future<void> Function()? onRoundSettled;
 
   SyncConfig? config;
   String? deviceId;
@@ -44,6 +45,8 @@ class SyncController extends ChangeNotifier {
   final Map<String, Future<Uint8List>> _blobDownloads = {};
 
   bool get configured => _engine != null;
+
+  int get retentionDays => config?.retentionDays ?? 90;
 
   static SyncBackend _defaultBackend(SyncConfig c) {
     if (c.backend == 'webdav') {
@@ -177,6 +180,14 @@ class SyncController extends ChangeNotifier {
       _dirtyDuringRound = false;
       logInfo('hit, 轮内有本地变更被跳过, 立即补跑一轮');
       await syncNow(trigger: '补跑', local: true);
+    }
+    final settled = onRoundSettled;
+    if (settled != null) {
+      try {
+        await settled();
+      } catch (err) {
+        logError('fail, 同步轮后置处理失败, trigger: $trigger, err: $err');
+      }
     }
   }
 

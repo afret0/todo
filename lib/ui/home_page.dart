@@ -18,6 +18,7 @@ import '../data/todo_service.dart';
 import '../state/app_state.dart';
 import '../state/sync_controller.dart';
 import '../update/update_flow.dart';
+import 'archived_lists_page.dart';
 import 'brand_mark.dart';
 import 'format.dart';
 import 'image_gallery_page.dart';
@@ -67,6 +68,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   late String? _listId;
   bool _listMissingCheckPending = false;
   StreamSubscription<List<TaskListRow>>? _listsSub;
+  StreamSubscription<List<TaskRow>>? _tasksSub;
+  List<TaskRow> _allTasks = const [];
+  List<TaskListRow> _lists = const [];
+  Map<String, bool> _archivable = const {};
+  int _archivedCount = 0;
   StreamSubscription<Map<String, List<AttachmentRow>>>? _taskImagesSub;
   StreamSubscription<Set<String>>? _cachedHashesSub;
   Map<String, List<AttachmentRow>> _taskImages = const {};
@@ -112,6 +118,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _addFocus.addListener(_onAddFocusChanged);
     ShareImages.install(_onSharedImages);
     _listsSub = service.watchLists().listen(_onListsChanged);
+    _tasksSub = service.watchTasks('all').listen((rows) {
+      if (mounted) {
+        _allTasks = rows;
+        _recomputeArchivable(_lists);
+      }
+    });
     _taskImagesSub = service.watchTaskImages().listen((m) {
       if (mounted) {
         setState(() => _taskImages = m);
@@ -158,6 +170,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.controller.removeListener(_syncListener);
     _addFocus.removeListener(_onAddFocusChanged);
     _listsSub?.cancel();
+    _tasksSub?.cancel();
     _taskImagesSub?.cancel();
     _cachedHashesSub?.cancel();
     _stepsSub?.cancel();
@@ -169,11 +182,38 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  void _recomputeArchivable(List<TaskListRow> lists) {
+    final counts = <String, int>{};
+    final incomplete = <String>{};
+    for (final t in _allTasks) {
+      counts[t.listId] = (counts[t.listId] ?? 0) + 1;
+      if (t.completedAt == null) {
+        incomplete.add(t.listId);
+      }
+    }
+    final next = {
+      for (final l in lists)
+        l.id: l.id != TodoService.defaultListId &&
+            l.archivedAt == null &&
+            (counts[l.id] ?? 0) > 0 &&
+            !incomplete.contains(l.id)
+    };
+    if (mounted && !mapEquals(next, _archivable)) {
+      setState(() => _archivable = next);
+    }
+  }
+
   Future<void> _onListsChanged(List<TaskListRow> lists) async {
+    _lists = lists;
     final titles = {for (final l in lists) l.id: l.title};
     if (mounted && !mapEquals(titles, _listTitles)) {
       setState(() => _listTitles = titles);
     }
+    final archivedCount = lists.where((l) => l.archivedAt != null).length;
+    if (mounted && archivedCount != _archivedCount) {
+      setState(() => _archivedCount = archivedCount);
+    }
+    _recomputeArchivable(lists);
     if (_listMissingCheckPending ||
         _view != 'list' ||
         lists.any((l) => l.id == _listId)) {
@@ -665,6 +705,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       position: RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy),
       items: [
         const PopupMenuItem(value: 'rename', child: Text('重命名')),
+        if (_archivable[list.id] ?? false)
+          const PopupMenuItem(value: 'archive', child: Text('归档')),
         if (list.id != TodoService.defaultListId)
           const PopupMenuItem(value: 'delete', child: Text('删除')),
       ],
@@ -677,6 +719,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           await _textDialog('重命名清单', initial: list.title, action: '保存');
       if (title != null && title.trim().isNotEmpty) {
         await service.renameList(list, title.trim());
+      }
+    } else if (action == 'archive') {
+      try {
+        await service.archiveList(list);
+      } catch (err) {
+        logError('fail, 归档清单失败, list: ${list.id}, err: $err');
+        _snack('归档失败：清单需至少 1 个任务且全部完成');
+        return;
+      }
+      _snack('已归档，可在侧栏底部「已归档」查看');
+      if (_view == 'list' && _listId == list.id) {
+        setState(() {
+          _view = 'myDay';
+          _listId = null;
+        });
+        await widget.appState.resetOpenLocation();
       }
     } else if (action == 'delete') {
       if (await _confirm('删除清单「${list.title}」及其全部任务？')) {
@@ -830,10 +888,27 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  void _openArchived() {
+    Navigator.of(context).push(MaterialPageRoute<String>(
+        builder: (_) => ArchivedListsPage(
+            service: service,
+            retentionDays: widget.controller.retentionDays)))
+        .then((listId) {
+      if (!mounted || listId == null) {
+        return;
+      }
+      setState(() {
+        _view = 'list';
+        _listId = listId;
+      });
+      widget.appState.setOpenLocation('list', listId);
+    });
+  }
+
   Widget _sidebar() {
     final scheme = Theme.of(context).colorScheme;
     return StreamBuilder<List<TaskListRow>>(
-      stream: service.watchLists(),
+      stream: service.watchActiveLists(),
       builder: (context, snap) {
         final lists = snap.data ?? const [];
         return ColoredBox(
@@ -920,6 +995,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   onPressed: _openSettings,
                   icon: const Icon(Icons.settings_outlined),
                 ),
+                if (_archivedCount > 0)
+                  Semantics(
+                    button: true,
+                    label: '已归档',
+                    child: IconButton(
+                      tooltip: '',
+                      onPressed: _openArchived,
+                      icon: const Icon(Icons.archive_outlined),
+                    ),
+                  ),
               ]),
             ),
           ]),

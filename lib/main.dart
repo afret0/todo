@@ -63,7 +63,10 @@ Future<void> main() async {
         store: store,
         deviceId: controller.deviceId!,
         onChanged: controller.markLocalChanged);
+    controller.onRoundSettled = () =>
+        service.sweepArchivedLists(retentionDays: controller.retentionDays);
     await service.seedDefaultList();
+    await service.sweepArchivedLists(retentionDays: controller.retentionDays);
     if (_isDesktopNative || kIsWeb) {
       imagePreview.installMenuActions(
         deleteImage: service.deleteAttachment,

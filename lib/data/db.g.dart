@@ -504,6 +504,17 @@ class $TaskListTable extends TaskList
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _archivedAtMeta = const VerificationMeta(
+    'archivedAt',
+  );
+  @override
+  late final GeneratedColumn<int> archivedAt = GeneratedColumn<int>(
+    'archived_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _sortKeyMeta = const VerificationMeta(
     'sortKey',
   );
@@ -569,6 +580,7 @@ class $TaskListTable extends TaskList
     id,
     title,
     groupId,
+    archivedAt,
     sortKey,
     createdAt,
     updatedAt,
@@ -604,6 +616,12 @@ class $TaskListTable extends TaskList
       context.handle(
         _groupIdMeta,
         groupId.isAcceptableOrUnknown(data['group_id']!, _groupIdMeta),
+      );
+    }
+    if (data.containsKey('archived_at')) {
+      context.handle(
+        _archivedAtMeta,
+        archivedAt.isAcceptableOrUnknown(data['archived_at']!, _archivedAtMeta),
       );
     }
     if (data.containsKey('sort_key')) {
@@ -666,6 +684,10 @@ class $TaskListTable extends TaskList
         DriftSqlType.string,
         data['${effectivePrefix}group_id'],
       ),
+      archivedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}archived_at'],
+      ),
       sortKey: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}sort_key'],
@@ -699,6 +721,7 @@ class TaskListRow extends DataClass implements Insertable<TaskListRow> {
   final String id;
   final String title;
   final String? groupId;
+  final int? archivedAt;
   final int sortKey;
   final int createdAt;
   final int updatedAt;
@@ -708,6 +731,7 @@ class TaskListRow extends DataClass implements Insertable<TaskListRow> {
     required this.id,
     required this.title,
     this.groupId,
+    this.archivedAt,
     required this.sortKey,
     required this.createdAt,
     required this.updatedAt,
@@ -721,6 +745,9 @@ class TaskListRow extends DataClass implements Insertable<TaskListRow> {
     map['title'] = Variable<String>(title);
     if (!nullToAbsent || groupId != null) {
       map['group_id'] = Variable<String>(groupId);
+    }
+    if (!nullToAbsent || archivedAt != null) {
+      map['archived_at'] = Variable<int>(archivedAt);
     }
     map['sort_key'] = Variable<int>(sortKey);
     map['created_at'] = Variable<int>(createdAt);
@@ -737,6 +764,9 @@ class TaskListRow extends DataClass implements Insertable<TaskListRow> {
       groupId: groupId == null && nullToAbsent
           ? const Value.absent()
           : Value(groupId),
+      archivedAt: archivedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(archivedAt),
       sortKey: Value(sortKey),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
@@ -754,6 +784,7 @@ class TaskListRow extends DataClass implements Insertable<TaskListRow> {
       id: serializer.fromJson<String>(json['id']),
       title: serializer.fromJson<String>(json['title']),
       groupId: serializer.fromJson<String?>(json['groupId']),
+      archivedAt: serializer.fromJson<int?>(json['archivedAt']),
       sortKey: serializer.fromJson<int>(json['sortKey']),
       createdAt: serializer.fromJson<int>(json['createdAt']),
       updatedAt: serializer.fromJson<int>(json['updatedAt']),
@@ -768,6 +799,7 @@ class TaskListRow extends DataClass implements Insertable<TaskListRow> {
       'id': serializer.toJson<String>(id),
       'title': serializer.toJson<String>(title),
       'groupId': serializer.toJson<String?>(groupId),
+      'archivedAt': serializer.toJson<int?>(archivedAt),
       'sortKey': serializer.toJson<int>(sortKey),
       'createdAt': serializer.toJson<int>(createdAt),
       'updatedAt': serializer.toJson<int>(updatedAt),
@@ -780,6 +812,7 @@ class TaskListRow extends DataClass implements Insertable<TaskListRow> {
     String? id,
     String? title,
     Value<String?> groupId = const Value.absent(),
+    Value<int?> archivedAt = const Value.absent(),
     int? sortKey,
     int? createdAt,
     int? updatedAt,
@@ -789,6 +822,7 @@ class TaskListRow extends DataClass implements Insertable<TaskListRow> {
     id: id ?? this.id,
     title: title ?? this.title,
     groupId: groupId.present ? groupId.value : this.groupId,
+    archivedAt: archivedAt.present ? archivedAt.value : this.archivedAt,
     sortKey: sortKey ?? this.sortKey,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
@@ -800,6 +834,9 @@ class TaskListRow extends DataClass implements Insertable<TaskListRow> {
       id: data.id.present ? data.id.value : this.id,
       title: data.title.present ? data.title.value : this.title,
       groupId: data.groupId.present ? data.groupId.value : this.groupId,
+      archivedAt: data.archivedAt.present
+          ? data.archivedAt.value
+          : this.archivedAt,
       sortKey: data.sortKey.present ? data.sortKey.value : this.sortKey,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
@@ -816,6 +853,7 @@ class TaskListRow extends DataClass implements Insertable<TaskListRow> {
           ..write('id: $id, ')
           ..write('title: $title, ')
           ..write('groupId: $groupId, ')
+          ..write('archivedAt: $archivedAt, ')
           ..write('sortKey: $sortKey, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
@@ -830,6 +868,7 @@ class TaskListRow extends DataClass implements Insertable<TaskListRow> {
     id,
     title,
     groupId,
+    archivedAt,
     sortKey,
     createdAt,
     updatedAt,
@@ -843,6 +882,7 @@ class TaskListRow extends DataClass implements Insertable<TaskListRow> {
           other.id == this.id &&
           other.title == this.title &&
           other.groupId == this.groupId &&
+          other.archivedAt == this.archivedAt &&
           other.sortKey == this.sortKey &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
@@ -854,6 +894,7 @@ class TaskListCompanion extends UpdateCompanion<TaskListRow> {
   final Value<String> id;
   final Value<String> title;
   final Value<String?> groupId;
+  final Value<int?> archivedAt;
   final Value<int> sortKey;
   final Value<int> createdAt;
   final Value<int> updatedAt;
@@ -864,6 +905,7 @@ class TaskListCompanion extends UpdateCompanion<TaskListRow> {
     this.id = const Value.absent(),
     this.title = const Value.absent(),
     this.groupId = const Value.absent(),
+    this.archivedAt = const Value.absent(),
     this.sortKey = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -875,6 +917,7 @@ class TaskListCompanion extends UpdateCompanion<TaskListRow> {
     required String id,
     required String title,
     this.groupId = const Value.absent(),
+    this.archivedAt = const Value.absent(),
     this.sortKey = const Value.absent(),
     required int createdAt,
     required int updatedAt,
@@ -890,6 +933,7 @@ class TaskListCompanion extends UpdateCompanion<TaskListRow> {
     Expression<String>? id,
     Expression<String>? title,
     Expression<String>? groupId,
+    Expression<int>? archivedAt,
     Expression<int>? sortKey,
     Expression<int>? createdAt,
     Expression<int>? updatedAt,
@@ -901,6 +945,7 @@ class TaskListCompanion extends UpdateCompanion<TaskListRow> {
       if (id != null) 'id': id,
       if (title != null) 'title': title,
       if (groupId != null) 'group_id': groupId,
+      if (archivedAt != null) 'archived_at': archivedAt,
       if (sortKey != null) 'sort_key': sortKey,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -914,6 +959,7 @@ class TaskListCompanion extends UpdateCompanion<TaskListRow> {
     Value<String>? id,
     Value<String>? title,
     Value<String?>? groupId,
+    Value<int?>? archivedAt,
     Value<int>? sortKey,
     Value<int>? createdAt,
     Value<int>? updatedAt,
@@ -925,6 +971,7 @@ class TaskListCompanion extends UpdateCompanion<TaskListRow> {
       id: id ?? this.id,
       title: title ?? this.title,
       groupId: groupId ?? this.groupId,
+      archivedAt: archivedAt ?? this.archivedAt,
       sortKey: sortKey ?? this.sortKey,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -945,6 +992,9 @@ class TaskListCompanion extends UpdateCompanion<TaskListRow> {
     }
     if (groupId.present) {
       map['group_id'] = Variable<String>(groupId.value);
+    }
+    if (archivedAt.present) {
+      map['archived_at'] = Variable<int>(archivedAt.value);
     }
     if (sortKey.present) {
       map['sort_key'] = Variable<int>(sortKey.value);
@@ -973,6 +1023,7 @@ class TaskListCompanion extends UpdateCompanion<TaskListRow> {
           ..write('id: $id, ')
           ..write('title: $title, ')
           ..write('groupId: $groupId, ')
+          ..write('archivedAt: $archivedAt, ')
           ..write('sortKey: $sortKey, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
@@ -3968,6 +4019,7 @@ typedef $$TaskListTableCreateCompanionBuilder = TaskListCompanion Function({
   required String id,
   required String title,
   Value<String?> groupId,
+  Value<int?> archivedAt,
   Value<int> sortKey,
   required int createdAt,
   required int updatedAt,
@@ -3979,6 +4031,7 @@ typedef $$TaskListTableUpdateCompanionBuilder = TaskListCompanion Function({
   Value<String> id,
   Value<String> title,
   Value<String?> groupId,
+  Value<int?> archivedAt,
   Value<int> sortKey,
   Value<int> createdAt,
   Value<int> updatedAt,
@@ -4007,6 +4060,11 @@ class $$TaskListTableFilterComposer extends Composer<_$AppDb, $TaskListTable> {
 
   ColumnFilters<String> get groupId => $composableBuilder(
     column: $table.groupId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get archivedAt => $composableBuilder(
+    column: $table.archivedAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4060,6 +4118,11 @@ class $$TaskListTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get archivedAt => $composableBuilder(
+    column: $table.archivedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get sortKey => $composableBuilder(
     column: $table.sortKey,
     builder: (column) => ColumnOrderings(column),
@@ -4103,6 +4166,11 @@ class $$TaskListTableAnnotationComposer
 
   GeneratedColumn<String> get groupId =>
       $composableBuilder(column: $table.groupId, builder: (column) => column);
+
+  GeneratedColumn<int> get archivedAt => $composableBuilder(
+    column: $table.archivedAt,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<int> get sortKey =>
       $composableBuilder(column: $table.sortKey, builder: (column) => column);
@@ -4153,6 +4221,7 @@ class $$TaskListTableTableManager
                 Value<String> id = const Value.absent(),
                 Value<String> title = const Value.absent(),
                 Value<String?> groupId = const Value.absent(),
+                Value<int?> archivedAt = const Value.absent(),
                 Value<int> sortKey = const Value.absent(),
                 Value<int> createdAt = const Value.absent(),
                 Value<int> updatedAt = const Value.absent(),
@@ -4163,6 +4232,7 @@ class $$TaskListTableTableManager
                 id: id,
                 title: title,
                 groupId: groupId,
+                archivedAt: archivedAt,
                 sortKey: sortKey,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -4175,6 +4245,7 @@ class $$TaskListTableTableManager
                 required String id,
                 required String title,
                 Value<String?> groupId = const Value.absent(),
+                Value<int?> archivedAt = const Value.absent(),
                 Value<int> sortKey = const Value.absent(),
                 required int createdAt,
                 required int updatedAt,
@@ -4185,6 +4256,7 @@ class $$TaskListTableTableManager
                 id: id,
                 title: title,
                 groupId: groupId,
+                archivedAt: archivedAt,
                 sortKey: sortKey,
                 createdAt: createdAt,
                 updatedAt: updatedAt,

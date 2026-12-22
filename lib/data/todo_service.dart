@@ -126,6 +126,19 @@ class TodoService {
         ]))
       .watch();
 
+  Stream<List<TaskListRow>> watchActiveLists() => (db.select(db.taskList)
+        ..where((t) => t.deleted.equals(false) & t.archivedAt.isNull())
+        ..orderBy([
+          (t) => OrderingTerm.asc(t.sortKey),
+          (t) => OrderingTerm.asc(t.title),
+        ]))
+      .watch();
+
+  Stream<List<TaskListRow>> watchArchivedLists() => (db.select(db.taskList)
+        ..where((t) => t.deleted.equals(false) & t.archivedAt.isNotNull())
+        ..orderBy([(t) => OrderingTerm.desc(t.archivedAt)]))
+      .watch();
+
   Stream<List<ListGroupRow>> watchGroups() => (db.select(db.listGroup)
         ..where((t) => t.deleted.equals(false))
         ..orderBy([(t) => OrderingTerm.asc(t.sortKey)]))
@@ -253,7 +266,9 @@ class TodoService {
       };
 
   Future<void> _putTask(TaskRow row,
-      {Map<String, Object?> changes = const {}, bool deleted = false}) async {
+      {Map<String, Object?> changes = const {},
+      bool deleted = false,
+      bool restoreArchive = true}) async {
     final payload = _taskPayload(row)..addAll(changes);
     await store.upsert(SyncRecord(
       table: 'task',
@@ -264,6 +279,122 @@ class TodoService {
       payload: payload,
     ));
     onChanged();
+    if (restoreArchive) {
+      await _restoreIfRevived(row.listId);
+      final movedTo = changes['listId'];
+      if (movedTo is String && movedTo != row.listId) {
+        await _restoreIfRevived(movedTo);
+      }
+    }
+  }
+
+  Map<String, Object?> _listPayload(TaskListRow r) => {
+        'title': r.title,
+        'groupId': r.groupId,
+        'archivedAt': r.archivedAt,
+        'sortKey': r.sortKey,
+        'createdAt': r.createdAt,
+      };
+
+  Future<void> _putList(TaskListRow row,
+      {Map<String, Object?> changes = const {}, bool deleted = false}) async {
+    await store.upsert(SyncRecord(
+      table: 'list',
+      id: row.id,
+      deleted: deleted,
+      updatedAt: _now,
+      deviceId: deviceId,
+      payload: _listPayload(row)..addAll(changes),
+    ));
+    onChanged();
+  }
+
+  Future<TaskListRow?> _liveList(String id) => (db.select(db.taskList)
+        ..where((t) => t.id.equals(id) & t.deleted.equals(false))
+        ..limit(1))
+      .getSingleOrNull();
+
+  Future<bool> _hasLiveIncompleteTask(String listId) async {
+    final row = await (db.select(db.task)
+          ..where((t) =>
+              t.listId.equals(listId) &
+              t.deleted.equals(false) &
+              t.completedAt.isNull())
+          ..limit(1))
+        .getSingleOrNull();
+    return row != null;
+  }
+
+  Future<bool> canArchiveList(String listId) async {
+    if (listId == defaultListId) {
+      return false;
+    }
+    final list = await _liveList(listId);
+    if (list == null || list.archivedAt != null) {
+      return false;
+    }
+    final tasks = await (db.select(db.task)
+          ..where((t) => t.listId.equals(listId) & t.deleted.equals(false))
+          ..limit(1))
+        .get();
+    return tasks.isNotEmpty && !await _hasLiveIncompleteTask(listId);
+  }
+
+  Future<void> archiveList(TaskListRow row) async {
+    if (!await canArchiveList(row.id)) {
+      logInfo('skip, 清单不满足归档条件, 判定: 非默认清单且至少1个任务且全部完成, list: ${row.id}');
+      throw ArgumentError('list is not archivable: ${row.id}');
+    }
+    await _putList(row, changes: {'archivedAt': _now});
+    logInfo('done, 清单已归档, list: ${row.id}, title: ${row.title}');
+  }
+
+  Future<void> unarchiveList(TaskListRow row) async {
+    if (row.archivedAt == null) {
+      return;
+    }
+    await _putList(row, changes: {'archivedAt': null});
+    logInfo('done, 清单已恢复, list: ${row.id}, title: ${row.title}');
+  }
+
+  Future<void> _restoreIfRevived(String listId) async {
+    final list = await _liveList(listId);
+    if (list == null || list.archivedAt == null) {
+      return;
+    }
+    if (!await _hasLiveIncompleteTask(listId)) {
+      return;
+    }
+    await _putList(list, changes: {'archivedAt': null});
+    logInfo('done, 归档清单出现未完成任务自动恢复, list: $listId');
+  }
+
+  Future<int> sweepArchivedLists({required int retentionDays}) async {
+    final archived = await (db.select(db.taskList)
+          ..where((t) => t.deleted.equals(false) & t.archivedAt.isNotNull()))
+        .get();
+    var deletedCount = 0;
+    for (final l in archived) {
+      if (l.id == defaultListId) {
+        await _putList(l, changes: {'archivedAt': null});
+        logInfo('skip, 默认清单不参与归档已强制恢复, list: ${l.id}');
+        continue;
+      }
+      if (await _hasLiveIncompleteTask(l.id)) {
+        await _putList(l, changes: {'archivedAt': null});
+        logInfo('done, 归档清单出现未完成任务自动恢复, list: ${l.id}');
+        continue;
+      }
+      final deadline = l.archivedAt! + retentionDays * 86400000;
+      if (_now < deadline) {
+        continue;
+      }
+      await deleteList(l);
+      deletedCount++;
+      logInfo('done, 归档清单到期已清理, list: ${l.id}, title: ${l.title}, '
+          'archivedAt: ${l.archivedAt}, retentionDays: $retentionDays');
+    }
+    return deletedCount;
   }
 
   Future<void> _putStep(StepRow row,
@@ -321,6 +452,7 @@ class TodoService {
       },
     ));
     onChanged();
+    await _restoreIfRevived(listId);
     return id;
   }
 
@@ -378,6 +510,7 @@ class TodoService {
     }
     logInfo('hit, 重复任务生成下一次, task: $id, nextDue: $nextDue, steps: ${steps.length}');
     onChanged();
+    await _restoreIfRevived(row.listId);
   }
 
   Future<void> toggleImportant(TaskRow row) =>
@@ -446,20 +579,7 @@ class TodoService {
         key = prev.sortKey + 1;
       }
     }
-    await store.upsert(SyncRecord(
-      table: 'list',
-      id: row.id,
-      deleted: false,
-      updatedAt: _now,
-      deviceId: deviceId,
-      payload: {
-        'title': row.title,
-        'groupId': row.groupId,
-        'sortKey': key,
-        'createdAt': row.createdAt,
-      },
-    ));
-    onChanged();
+    await _putList(row, changes: {'sortKey': key});
   }
 
   Future<void> deleteTask(TaskRow row) async {
@@ -754,37 +874,11 @@ class TodoService {
     return id;
   }
 
-  Future<void> renameList(TaskListRow row, String title) async {
-    await store.upsert(SyncRecord(
-      table: 'list',
-      id: row.id,
-      deleted: false,
-      updatedAt: _now,
-      deviceId: deviceId,
-      payload: {
-        'title': title,
-        'groupId': row.groupId,
-        'sortKey': row.sortKey,
-        'createdAt': row.createdAt,
-      },
-    ));
-    onChanged();
-  }
+  Future<void> renameList(TaskListRow row, String title) =>
+      _putList(row, changes: {'title': title});
 
   Future<void> deleteList(TaskListRow row) async {
-    await store.upsert(SyncRecord(
-      table: 'list',
-      id: row.id,
-      deleted: true,
-      updatedAt: _now,
-      deviceId: deviceId,
-      payload: {
-        'title': row.title,
-        'groupId': row.groupId,
-        'sortKey': row.sortKey,
-        'createdAt': row.createdAt,
-      },
-    ));
+    await _putList(row, deleted: true);
     final tasks = await (db.select(db.task)
           ..where((t) => t.listId.equals(row.id) & t.deleted.equals(false)))
         .get();

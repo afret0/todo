@@ -24,6 +24,7 @@ class TaskList extends Table {
   TextColumn get id => text()();
   TextColumn get title => text()();
   TextColumn get groupId => text().nullable()();
+  IntColumn get archivedAt => integer().nullable()();
   IntColumn get sortKey => integer().withDefault(const Constant(0))();
   IntColumn get createdAt => integer()();
   IntColumn get updatedAt => integer()();
@@ -152,7 +153,7 @@ class AppDb extends _$AppDb {
   AppDb(super.e);
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -165,6 +166,9 @@ class AppDb extends _$AppDb {
           }
           if (from < 4) {
             await m.addColumn(attachment, attachment.sortKey);
+          }
+          if (from < 5) {
+            await m.addColumn(taskList, taskList.archivedAt);
           }
         },
       );

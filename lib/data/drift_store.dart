@@ -91,6 +91,7 @@ class DriftSyncStore implements SyncStore {
                 id: record.id,
                 title: p['title'] as String,
                 groupId: Value(p['groupId'] as String?),
+                archivedAt: Value(_int(p['archivedAt'])),
                 sortKey: Value(_int(p['sortKey']) ?? 0),
                 createdAt: _int(p['createdAt'])!,
                 updatedAt: record.updatedAt,
@@ -245,6 +246,7 @@ class DriftSyncStore implements SyncStore {
       'task_list' => {
           'title': d['title'],
           'groupId': d['group_id'],
+          'archivedAt': d['archived_at'],
           'sortKey': d['sort_key'],
           'createdAt': d['created_at'],
         },

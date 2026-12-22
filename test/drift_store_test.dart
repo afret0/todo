@@ -180,6 +180,11 @@ void main() {
           'blob_hash TEXT NOT NULL, created_at INTEGER NOT NULL, '
           'updated_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, '
           'origin_device TEXT NOT NULL)');
+      raw.execute('CREATE TABLE task_list (id TEXT NOT NULL PRIMARY KEY, '
+          'title TEXT NOT NULL, group_id TEXT, '
+          'sort_key INTEGER NOT NULL DEFAULT 0, '
+          'created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, '
+          'deleted INTEGER NOT NULL DEFAULT 0, origin_device TEXT NOT NULL)');
       raw.execute('PRAGMA user_version = 1');
     }));
     final legacyStore = DriftSyncStore(legacy);
@@ -219,12 +224,45 @@ void main() {
           'origin_device TEXT NOT NULL)');
       raw.execute(
           "INSERT INTO attachment VALUES ('a1','t1','旧附件',3,'h1',1,1,0,'d')");
+      raw.execute('CREATE TABLE task_list (id TEXT NOT NULL PRIMARY KEY, '
+          'title TEXT NOT NULL, group_id TEXT, '
+          'sort_key INTEGER NOT NULL DEFAULT 0, '
+          'created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, '
+          'deleted INTEGER NOT NULL DEFAULT 0, origin_device TEXT NOT NULL)');
       raw.execute('PRAGMA user_version = 3');
     }));
     final legacyStore = DriftSyncStore(legacy);
     final old = await legacyStore.record('attachment', 'a1');
     expect(old!.payload['name'], '旧附件');
     expect(old.payload['sortKey'], 0);
+    await legacy.close();
+  });
+
+  test('v4 旧库迁移出 task_list.archived_at 且数据保留', () async {
+    final legacy = AppDb(NativeDatabase.memory(setup: (raw) {
+      raw.execute('CREATE TABLE task_list (id TEXT NOT NULL PRIMARY KEY, '
+          'title TEXT NOT NULL, group_id TEXT, '
+          'sort_key INTEGER NOT NULL DEFAULT 0, '
+          'created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, '
+          'deleted INTEGER NOT NULL DEFAULT 0, origin_device TEXT NOT NULL)');
+      raw.execute(
+          "INSERT INTO task_list VALUES ('l1','旧清单',NULL,0,1,1,0,'d')");
+      raw.execute('PRAGMA user_version = 4');
+    }));
+    final legacyStore = DriftSyncStore(legacy);
+    final old = await legacyStore.record('list', 'l1');
+    expect(old!.payload['title'], '旧清单');
+    expect(old.payload['archivedAt'], isNull);
+    await legacyStore.upsert(SyncRecord(
+      table: 'list',
+      id: 'l1',
+      deleted: false,
+      updatedAt: 2,
+      deviceId: 'd',
+      payload: {...old.payload, 'archivedAt': 123},
+    ));
+    expect(
+        (await legacyStore.record('list', 'l1'))!.payload['archivedAt'], 123);
     await legacy.close();
   });
 }

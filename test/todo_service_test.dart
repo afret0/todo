@@ -636,4 +636,162 @@ void main() {
     expect(await titles('list', createdAsc: false),
         ['c', ...tieAsc.reversed.map((id) => id == a ? 'a' : 'b')]);
   });
+
+  group('清单归档', () {
+    Future<String> doneList({String title = '项目', int count = 2}) async {
+      final id = await service.addList(title);
+      for (var i = 0; i < count; i++) {
+        final tid = await service.addTask(listId: id, title: 't$i');
+        await service.toggleComplete(await taskRow(tid));
+      }
+      return id;
+    }
+
+    Future<void> forceArchivedAt(String listId, int archivedAt) async {
+      final rec = (await store.record('list', listId))!;
+      await store.upsert(SyncRecord(
+          table: 'list',
+          id: listId,
+          deleted: false,
+          updatedAt: rec.updatedAt + 1,
+          deviceId: rec.deviceId,
+          payload: {...rec.payload, 'archivedAt': archivedAt}));
+    }
+
+    test('归档条件: 全完成可归档, 空/未完成/默认/已归档拒绝', () async {
+      await service.seedDefaultList();
+      final id = await service.addList('项目');
+      expect(await service.canArchiveList(id), isFalse);
+      final tid = await service.addTask(listId: id, title: 'a');
+      expect(await service.canArchiveList(id), isFalse);
+      await expectLater(() async => service.archiveList(await listRow(id)),
+          throwsArgumentError);
+      await service.toggleComplete(await taskRow(tid));
+      expect(await service.canArchiveList(id), isTrue);
+      await service.archiveList(await listRow(id));
+      expect((await listRow(id)).archivedAt, isNotNull);
+      expect(await service.canArchiveList(id), isFalse);
+      expect((await service.watchActiveLists().first).map((l) => l.id),
+          isNot(contains(id)));
+      expect((await service.watchArchivedLists().first).map((l) => l.id),
+          contains(id));
+      final dt = await service.addTask(
+          listId: TodoService.defaultListId, title: 'd');
+      await service.toggleComplete(await taskRow(dt));
+      expect(await service.canArchiveList(TodoService.defaultListId), isFalse);
+      await expectLater(
+          () async => service.archiveList(await listRow(TodoService.defaultListId)),
+          throwsArgumentError);
+    });
+
+    test('归档不动任务: 任务视图与搜索仍含归档清单任务', () async {
+      final id = await doneList();
+      await service.archiveList(await listRow(id));
+      final all = await service.watchTasks('all').first;
+      expect(all.where((t) => t.listId == id).length, 2);
+      expect(TodoService.searchTasks(all, const [], 't0').length, 1);
+    });
+
+    test('手动恢复清 archivedAt 回侧栏, 未归档恢复无操作', () async {
+      final id = await doneList();
+      await service.archiveList(await listRow(id));
+      await service.unarchiveList(await listRow(id));
+      expect((await listRow(id)).archivedAt, isNull);
+      expect((await service.watchActiveLists().first).map((l) => l.id),
+          contains(id));
+      final before = changes;
+      await service.unarchiveList(await listRow(id));
+      expect(changes, before);
+    });
+
+    test('自动恢复: 取消完成/新增任务/移入未完成任务', () async {
+      final a = await doneList(title: 'a');
+      await service.archiveList(await listRow(a));
+      final tid =
+          (await service.watchTasks('list', listId: a).first).first.id;
+      await service.toggleComplete(await taskRow(tid));
+      expect((await listRow(a)).archivedAt, isNull);
+
+      final b = await doneList(title: 'b');
+      await service.archiveList(await listRow(b));
+      await service.addTask(listId: b, title: 'new');
+      expect((await listRow(b)).archivedAt, isNull);
+
+      final c = await doneList(title: 'c');
+      await service.archiveList(await listRow(c));
+      final other = await service.addList('其它');
+      final mt = await service.addTask(listId: other, title: 'm');
+      await service.moveToList(await taskRow(mt), c);
+      expect((await listRow(c)).archivedAt, isNull);
+    });
+
+    test('重命名与拖动排序保留 archivedAt', () async {
+      final id = await doneList();
+      await service.archiveList(await listRow(id));
+      await service.renameList(await listRow(id), '改名');
+      expect((await listRow(id)).archivedAt, isNotNull);
+      expect((await listRow(id)).title, '改名');
+      final other = await service.addList('其它');
+      await service.moveList(await listRow(id), await listRow(other), null);
+      expect((await listRow(id)).archivedAt, isNotNull);
+    });
+
+    test('到期清理含等号边界: 到期级联删, 差一分钟保留, 稳定轮无操作', () async {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final expired = await doneList(title: '到期');
+      final edge = await doneList(title: '差一点');
+      final fresh = await doneList(title: '新归档');
+      for (final id in [expired, edge, fresh]) {
+        await service.archiveList(await listRow(id));
+      }
+      await forceArchivedAt(expired, now - 90 * 86400000);
+      await forceArchivedAt(edge, now - 90 * 86400000 + 60000);
+      expect(await service.sweepArchivedLists(retentionDays: 90), 1);
+      expect((await listRow(expired)).deleted, isTrue);
+      final tasks = await (db.select(db.task)
+            ..where((t) => t.listId.equals(expired)))
+          .get();
+      expect(tasks, isNotEmpty);
+      expect(tasks.every((t) => t.deleted), isTrue);
+      expect((await listRow(edge)).deleted, isFalse);
+      expect((await listRow(edge)).archivedAt, isNotNull);
+      expect((await listRow(fresh)).archivedAt, isNotNull);
+      final before = changes;
+      expect(await service.sweepArchivedLists(retentionDays: 90), 0);
+      expect(changes, before);
+    });
+
+    test('清扫自愈: 旧设备写入未完成任务先恢复不清理, 默认清单强制不归档', () async {
+      await service.seedDefaultList();
+      final id = await doneList();
+      await service.archiveList(await listRow(id));
+      final now = DateTime.now().millisecondsSinceEpoch;
+      await forceArchivedAt(id, now - 200 * 86400000);
+      await store.upsert(SyncRecord(
+          table: 'task',
+          id: 'remote-t',
+          deleted: false,
+          updatedAt: now,
+          deviceId: 'dev-old',
+          payload: {
+            'listId': id,
+            'title': 'r',
+            'notes': null,
+            'important': false,
+            'myDayOn': null,
+            'dueAt': null,
+            'remindAt': null,
+            'repeatRule': null,
+            'completedAt': null,
+            'sortKey': 1,
+            'createdAt': 1,
+          }));
+      await forceArchivedAt(TodoService.defaultListId, now - 200 * 86400000);
+      expect(await service.sweepArchivedLists(retentionDays: 90), 0);
+      expect((await listRow(id)).archivedAt, isNull);
+      expect((await listRow(id)).deleted, isFalse);
+      expect((await listRow(TodoService.defaultListId)).archivedAt, isNull);
+      expect((await listRow(TodoService.defaultListId)).deleted, isFalse);
+    });
+  });
 }
