@@ -29,6 +29,11 @@ import 'shell_background.dart';
 import 'task_detail_page.dart';
 import 'theme.dart';
 
+bool get _useAlbumImagePicker =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS);
+
 class HomePage extends StatefulWidget {
   const HomePage(
       {super.key,
@@ -37,6 +42,7 @@ class HomePage extends StatefulWidget {
       required this.appState,
       this.readClipboardImage,
       this.pickImages,
+      this.pickFiles,
       this.quickSave,
       this.copyImage,
       this.saveFileAs,
@@ -47,6 +53,7 @@ class HomePage extends StatefulWidget {
   final AppState appState;
   final ReadClipboardImageFn? readClipboardImage;
   final PickAttachmentsFn? pickImages;
+  final PickAttachmentsFn? pickFiles;
   final QuickImageSaveFn? quickSave;
   final WriteClipboardImageFn? copyImage;
   final SaveAttachmentAsFn? saveFileAs;
@@ -516,10 +523,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   void _stagePickedImage(PickedAttachment img) {
     if (img.bytes.length > TodoService.maxAttachmentBytes) {
-      logInfo('skip, 选择图片超过单文件上限, '
+      logInfo('skip, 选择附件超过单文件上限, '
           'name: ${img.name}, size: ${img.bytes.length}, '
           'max: ${TodoService.maxAttachmentBytes}');
-      _snack('图片超过 25MB 上限');
+      _snack(_isImageFileName(img.name)
+          ? '图片超过 25MB 上限'
+          : '文件超过 25MB 上限');
       return;
     }
     setState(() {
@@ -531,13 +540,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     });
   }
 
-  Future<void> _pickImagesForAdd() async {
+  Future<void> _pickForAdd() async {
     if (_pickingImages) {
       return;
     }
     _pickingImages = true;
+    final album = _useAlbumImagePicker;
     try {
-      final picked = await (widget.pickImages ?? pickImages)();
+      final picked = await (album
+          ? (widget.pickImages ?? pickImages)
+          : (widget.pickFiles ?? pickAttachments))();
       if (!mounted || picked.isEmpty) {
         return;
       }
@@ -546,8 +558,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
       _addFocus.requestFocus();
     } catch (err) {
-      logError('fail, 打开图片选择器失败, err: $err');
-      _snack('选择图片失败');
+      logError('fail, 打开${album ? '图片' : '文件'}选择器失败, err: $err');
+      _snack(album ? '选择图片失败' : '选择文件失败');
     } finally {
       _pickingImages = false;
     }
@@ -568,11 +580,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return;
     }
     final images = List<PickedAttachment>.of(_stagedImages);
+    final allImages = images.every((p) => _isImageFileName(p.name));
     final view = _stagedView!;
     final listId = _stagedListId;
     final title = _addController.text.trim();
     if (!mounted) {
-      logInfo('skip, 页面已关闭暂存图片未提交, count: ${images.length}');
+      logInfo('skip, 页面已关闭暂存附件未提交, count: ${images.length}');
       _stagedImages.clear();
       _stagedView = null;
       _stagedListId = null;
@@ -585,7 +598,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     setState(() {});
     final taskId = await service.addTask(
       listId: view == 'list' ? listId! : TodoService.defaultListId,
-      title: title.isEmpty ? '图片' : title,
+      title: title.isEmpty ? (allImages ? '图片' : '文件') : title,
       important: view == 'important',
       myDay: view == 'myDay',
       dueAt: view == 'planned' ? service.todayMs : null,
@@ -595,7 +608,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         await service.addAttachment(
             taskId: taskId, name: img.name, bytes: img.bytes);
       } catch (err) {
-        logError('fail, 暂存图片添加附件失败, '
+        logError('fail, 暂存附件添加附件失败, '
             'task: $taskId, name: ${img.name}, err: $err');
         _snack('添加附件失败');
       }
@@ -603,11 +616,51 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (!mounted) {
       return;
     }
-    _snack('已创建任务并附加图片');
+    _snack(allImages ? '已创建任务并附加图片' : '已创建任务并附加附件');
   }
 
   Widget _stagedThumb(int index) {
     final scheme = Theme.of(context).colorScheme;
+    final staged = _stagedImages[index];
+    if (!_isImageFileName(staged.name)) {
+      return Container(
+        key: ValueKey('staged-image-$index'),
+        height: 48,
+        padding: const EdgeInsets.only(
+            left: TSpacing.sm, right: TSpacing.xs),
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(TRadius.sm),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.insert_drive_file_outlined,
+              size: 18, color: scheme.onSurfaceVariant),
+          const SizedBox(width: TSpacing.xs),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 160),
+            child: Text(staged.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 12, color: scheme.onSurfaceVariant)),
+          ),
+          Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            child: IconButton(
+              tooltip: '',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints:
+                  const BoxConstraints(minWidth: 24, minHeight: 24),
+              iconSize: 14,
+              onPressed: () => _removeStagedImage(index),
+              icon: const Icon(Icons.close),
+            ),
+          ),
+        ]),
+      );
+    }
     return SizedBox(
       key: ValueKey('staged-image-$index'),
       width: 48,
@@ -1504,7 +1557,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         skipTraversal: true,
                         child: IconButton(
                             tooltip: '',
-                            onPressed: _pickImagesForAdd,
+                            onPressed: _pickForAdd,
                             icon: const Icon(Icons.add)),
                       ),
                       suffixIcon: Focus(
