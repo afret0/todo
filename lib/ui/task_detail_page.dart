@@ -1246,6 +1246,8 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                       child: _taskTextScope(TextField(
                         controller: _stepController,
                         focusNode: _stepFocus,
+                        maxLines: null,
+                        textInputAction: TextInputAction.done,
                         decoration: const InputDecoration(
                           hintText: '添加步骤',
                           prefixIcon: Icon(Icons.add),
@@ -1537,6 +1539,7 @@ class _StepTileState extends State<_StepTile> {
   late final TextEditingController _controller;
   final _focus = FocusNode();
   Timer? _debounce;
+  bool _retired = false;
 
   @override
   void initState() {
@@ -1572,11 +1575,21 @@ class _StepTileState extends State<_StepTile> {
   void _flush() {
     _debounce?.cancel();
     _debounce = null;
+    if (_retired) {
+      return;
+    }
     final v = _controller.text.trim();
     if (v.isEmpty || v == widget.step.title) {
       return;
     }
     widget.service.renameStep(widget.step, v);
+  }
+
+  void _delete() {
+    _retired = true;
+    _debounce?.cancel();
+    _debounce = null;
+    widget.service.deleteStep(widget.step);
   }
 
   Future<void> _menu(Offset pos) async {
@@ -1599,7 +1612,7 @@ class _StepTileState extends State<_StepTile> {
       case 'add':
         widget.onAddChild();
       case 'delete':
-        widget.service.deleteStep(widget.step);
+        _delete();
     }
   }
 
@@ -1663,7 +1676,7 @@ class _StepTileState extends State<_StepTile> {
               child: IconButton(
                 tooltip: '',
                 visualDensity: VisualDensity.compact,
-                onPressed: () => widget.service.deleteStep(widget.step),
+                onPressed: _delete,
                 icon: Icon(Icons.close,
                     size: 18, color: scheme.onSurfaceVariant),
               ),

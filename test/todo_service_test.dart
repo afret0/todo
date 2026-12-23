@@ -205,6 +205,34 @@ void main() {
     expect((await service.watchSteps(t).first).map((s) => s.id), [s3]);
   });
 
+  test('已删步骤改名不复活', () async {
+    await service.seedDefaultList();
+    final t = await service.addTask(
+        listId: TodoService.defaultListId, title: 't');
+    final s = await service.addStep(t, '旧名');
+    final stale = await stepRow(s);
+    await service.deleteStep(stale);
+
+    await service.renameStep(stale, '防抖窗内写回');
+    expect((await stepRow(s)).deleted, isTrue);
+    expect(await service.watchSteps(t).first, isEmpty);
+  });
+
+  test('已删任务标题备注写回不复活', () async {
+    await service.seedDefaultList();
+    final t = await service.addTask(
+        listId: TodoService.defaultListId, title: 't');
+    final stale = await taskRow(t);
+    await service.deleteTask(stale);
+
+    await service.setTitle(stale, '防抖窗内标题');
+    await service.setNotes(stale, '防抖窗内备注');
+    final row = await taskRow(t);
+    expect(row.deleted, isTrue);
+    expect(row.title, 't');
+    expect(row.notes, isNull);
+  });
+
   test('完成重复任务克隆保留子步骤层级且映射新 id', () async {
     await service.seedDefaultList();
     final id = await service.addTask(

@@ -149,6 +149,78 @@ void main() {
       await teardown(tester);
     });
 
+    testWidgets('添加步骤保留多行粘贴, 回车提交全文', (tester) async {
+      await initHarness(tester);
+      pumpPage(tester);
+      await settle(tester);
+
+      const multi = 'brew install --cask hammerspoon\n'
+          'mkdir -p ~/.hammerspoon\n'
+          'cp ~/Downloads/window_cycle.lua ~/.hammerspoon/';
+      final addBox = find.byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.hintText == '添加步骤');
+      final field = tester.widget<TextField>(addBox);
+      expect(field.maxLines, isNull);
+      expect(field.textInputAction, TextInputAction.done);
+
+      await tester.enterText(addBox, multi);
+      await tester.pump();
+      expect(field.controller!.text, multi);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+      final step = (await db.select(db.step).get())
+          .firstWhere((s) => !s.deleted);
+      expect(step.title, multi);
+
+      await teardown(tester);
+    });
+
+    testWidgets('编辑步骤后防抖窗内点×删除不复活', (tester) async {
+      await initHarness(tester);
+      await tester.runAsync(() async {
+        await service.addStep(taskId, '步骤甲');
+      });
+      pumpPage(tester);
+      await settle(tester);
+
+      await tester.enterText(
+          find.widgetWithText(TextField, '步骤甲'), '步骤甲改');
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.close));
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 600));
+      await settle(tester);
+      expect(
+          (await db.select(db.step).get()).where((s) => !s.deleted), isEmpty);
+      expect(find.text('步骤甲改'), findsNothing);
+
+      await teardown(tester);
+    });
+
+    testWidgets('任务远端删除时未保存标题不复活任务', (tester) async {
+      await initHarness(tester);
+      pumpPage(tester);
+      await settle(tester);
+
+      await tester.enterText(find.byType(TextField).first, '改到一半的标题');
+      await tester.pump();
+      final stale = await (db.select(db.task)
+            ..where((t) => t.id.equals(taskId)))
+          .getSingle();
+      await service.deleteTask(stale);
+      await settle(tester);
+
+      tester.pumpWidget(const SizedBox.shrink());
+      await settle(tester);
+      final row = await (db.select(db.task)
+            ..where((t) => t.id.equals(taskId)))
+          .getSingle();
+      expect(row.deleted, isTrue);
+      expect(row.title, '任务甲');
+
+      await teardown(tester);
+    });
+
     testWidgets('子步骤草稿换行且回车仍提交', (tester) async {
       await initHarness(tester);
       late String rootId;

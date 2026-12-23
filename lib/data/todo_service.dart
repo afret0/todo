@@ -519,11 +519,29 @@ class TodoService {
   Future<void> setMyDay(TaskRow row, bool on) =>
       _putTask(row, changes: {'myDayOn': on ? todayMs : null});
 
-  Future<void> setTitle(TaskRow row, String title) =>
-      _putTask(row, changes: {'title': title});
+  Future<bool> _taskAlive(TaskRow row) async {
+    final cur = await (db.select(db.task)
+          ..where((t) => t.id.equals(row.id))
+          ..limit(1))
+        .getSingleOrNull();
+    return cur != null && !cur.deleted;
+  }
 
-  Future<void> setNotes(TaskRow row, String? notes) =>
-      _putTask(row, changes: {'notes': notes});
+  Future<void> setTitle(TaskRow row, String title) async {
+    if (!await _taskAlive(row)) {
+      logInfo('skip, 任务已删除拒绝标题写回, task: ${row.id}');
+      return;
+    }
+    await _putTask(row, changes: {'title': title});
+  }
+
+  Future<void> setNotes(TaskRow row, String? notes) async {
+    if (!await _taskAlive(row)) {
+      logInfo('skip, 任务已删除拒绝备注写回, task: ${row.id}');
+      return;
+    }
+    await _putTask(row, changes: {'notes': notes});
+  }
 
   Future<void> setDue(TaskRow row, int? dueAt) =>
       _putTask(row, changes: {'dueAt': dueAt});
@@ -694,8 +712,17 @@ class TodoService {
     }
   }
 
-  Future<void> renameStep(StepRow row, String title) =>
-      _putStep(row, changes: {'title': title});
+  Future<void> renameStep(StepRow row, String title) async {
+    final cur = await (db.select(db.step)
+          ..where((s) => s.id.equals(row.id))
+          ..limit(1))
+        .getSingleOrNull();
+    if (cur == null || cur.deleted) {
+      logInfo('skip, 步骤已删除拒绝改名复活, step: ${row.id}');
+      return;
+    }
+    await _putStep(row, changes: {'title': title});
+  }
 
   Future<void> deleteStep(StepRow row) async {
     final children = (await _liveSteps(row.taskId))
